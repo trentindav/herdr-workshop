@@ -6,22 +6,23 @@
 # as herdr machines via ProxyJump SSH.
 #
 # Usage:
-#   ./ws discover        Scan herdr machines for workshops
-#   ./ws list            List discovered workshops (alias: ls)
-#   ./ws connect-all     Connect all workshops as herdr machines
-#   ./ws connect         Interactive workshop connection
-#   ./ws disconnect       Remove a single workshop machine
-#   ./ws status          Check workshop machine status
-#   ./ws setup-ssh       Install SSH/hc in a workshop container
-#   ./ws disconnect-all  Remove workshop machines from herdr
+#   ws discover        Scan herdr machines for workshops
+#   ws list            List discovered workshops (alias: ls)
+#   ws connect-all     Connect all workshops as herdr machines
+#   ws connect         Interactive workshop connection
+#   ws disconnect       Remove a single workshop machine
+#   ws status          Check workshop machine status
+#   ws setup-ssh       Install SSH/hc in a workshop container
+#   ws disconnect-all  Remove workshop machines from herdr
 #
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Resolve symlinks: `ln -s …/bin/ws ~/.local/bin/ws` must still find lib/.
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
 # Source shared library
-source "$SCRIPT_DIR/scripts/lib.sh"
+source "$SCRIPT_DIR/lib/lib.sh"
 
 # ─── Help ───────────────────────────────────────────────────────────────────────
 
@@ -65,13 +66,13 @@ interactive_menu() {
     CHOICE=$(prompt_input "Choose" "")
 
     case "$CHOICE" in
-        1) exec "$SCRIPT_DIR/scripts/discover.sh" ;;
-        2) exec "$SCRIPT_DIR/scripts/list-workshops.sh" ;;
-        3) exec "$SCRIPT_DIR/scripts/connect-all.sh" ;;
-        4) exec "$SCRIPT_DIR/scripts/status.sh" ;;
-        5) exec "$SCRIPT_DIR/scripts/setup-ssh.sh" ;;
-        6) exec "$SCRIPT_DIR/scripts/disconnect.sh" ;;
-        7) exec "$SCRIPT_DIR/scripts/open.sh" ;;
+        1) exec "$SCRIPT_DIR/lib/discover.sh" ;;
+        2) exec "$SCRIPT_DIR/lib/list-workshops.sh" ;;
+        3) exec "$SCRIPT_DIR/lib/connect-all.sh" ;;
+        4) exec "$SCRIPT_DIR/lib/status.sh" ;;
+        5) exec "$SCRIPT_DIR/lib/setup-ssh.sh" ;;
+        6) exec "$SCRIPT_DIR/lib/disconnect.sh" ;;
+        7) exec "$SCRIPT_DIR/lib/open.sh" ;;
         q|Q) exit 0 ;;
         *) warn "Invalid choice: $CHOICE" ;;
     esac
@@ -90,31 +91,31 @@ main() {
 
     case "$CMD" in
         discover)
-            exec "$SCRIPT_DIR/scripts/discover.sh"
+            exec "$SCRIPT_DIR/lib/discover.sh"
             ;;
         list|ls)
-            exec "$SCRIPT_DIR/scripts/list-workshops.sh"
+            exec "$SCRIPT_DIR/lib/list-workshops.sh"
             ;;
         connect-all|connect_all)
-            exec "$SCRIPT_DIR/scripts/connect-all.sh"
+            exec "$SCRIPT_DIR/lib/connect-all.sh"
             ;;
         connect)
-            exec "$SCRIPT_DIR/scripts/connect-all.sh" "--interactive"
+            exec "$SCRIPT_DIR/lib/connect-all.sh" "--interactive"
             ;;
         disconnect)
-            exec "$SCRIPT_DIR/scripts/disconnect.sh" "$@"
+            exec "$SCRIPT_DIR/lib/disconnect.sh" "$@"
             ;;
         status)
-            exec "$SCRIPT_DIR/scripts/status.sh"
+            exec "$SCRIPT_DIR/lib/status.sh"
             ;;
         setup-ssh|setup_ssh)
-            exec "$SCRIPT_DIR/scripts/setup-ssh.sh"
+            exec "$SCRIPT_DIR/lib/setup-ssh.sh"
             ;;
         open)
-            exec "$SCRIPT_DIR/scripts/open.sh" "$@"
+            exec "$SCRIPT_DIR/lib/open.sh" "$@"
             ;;
         disconnect-all|rm)
-            exec "$SCRIPT_DIR/scripts/disconnect-all.sh"
+            exec "$SCRIPT_DIR/lib/disconnect-all.sh"
             ;;
         help|--help|-h)
             show_help

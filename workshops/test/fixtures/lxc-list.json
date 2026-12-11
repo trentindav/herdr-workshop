@@ -1,0 +1,18 @@
+[
+  { "name": "dev-1a2b3c", "project": "workshop.alice",
+    "expanded_devices": { "workshop.project": { "source": "/home/alice/work/api" } },
+    "state": { "network": { "eth0": { "addresses": [
+      { "family": "inet6", "scope": "global", "address": "fd42::10" },
+      { "family": "inet", "scope": "global", "address": "10.10.0.11" } ] },
+      "lo": { "addresses": [ { "family": "inet", "scope": "local", "address": "127.0.0.1" } ] } } } },
+  { "name": "dev-9f8e7d", "project": "workshop.alice",
+    "expanded_devices": { "workshop.project": { "source": "/home/alice/repo/x/notes/" } },
+    "state": { "network": { "eth0": { "addresses": [
+      { "family": "inet", "scope": "global", "address": "10.10.0.12" } ] } } } },
+  { "name": "dev-9f8e7d-snap0", "project": "workshop-snapshots.alice",
+    "expanded_devices": { "workshop.project": { "source": "/home/alice/repo/x/notes" } },
+    "state": { "network": {} } },
+  { "name": "ai-lab-555555", "project": "workshop.alice",
+    "expanded_devices": { "workshop.project": { "source": "/home/alice/repo/x/notes" } },
+    "state": null }
+]

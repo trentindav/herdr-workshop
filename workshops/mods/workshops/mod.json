@@ -1,0 +1,9 @@
+{
+  "place": "none",
+  "title": "Workshops",
+  "overlay": { "kind": "dialog", "width": 540 },
+  "palette": [
+    { "title": "Workshops", "command": "mod.open", "args": { "name": "workshops" },
+      "words": "canonical workshop lxd containers machines ssh connect" }
+  ]
+}

@@ -1,0 +1,5 @@
+PROJECT                  WORKSHOP   STATUS    NOTES
+~/repo/x/notes           dev        Running
+~/repo/x/notes           ai-lab     Stopped   needs GPU
+~/work/api               dev        Running
+

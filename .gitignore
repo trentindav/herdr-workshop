@@ -8,3 +8,9 @@
 *.swo
 *~
 .DS_Store
+
+# Written by gpui-shell / the Herdr app into mod folders: never ours to commit
+gpui-kit.d.ts
+herdr.d.ts
+jsconfig.json
+node_modules/

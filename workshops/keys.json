@@ -1,0 +1,5 @@
+{
+  "linux":   { "global": { "ctrl-alt-w": "mod.open:workshops" } },
+  "macos":   { "global": { "cmd-alt-w": "mod.open:workshops" } },
+  "windows": { "global": { "alt-shift-w": "mod.open:workshops" } }
+}

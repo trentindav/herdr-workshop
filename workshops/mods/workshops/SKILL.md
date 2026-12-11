@@ -19,7 +19,7 @@ Canonical Workshop is a tool by Canonical that creates **LXD-based development
 environments** (containers or VMs). Each workshop is defined by a `.workshop/<name>.yaml`
 file with a base image and SDKs.
 
-This plugin turns those workshop containers into **herdr machines** — they appear in
+This mod turns those workshop containers into **herdr machines** — they appear in
 your sidebar alongside your physical machines, with their own terminals, agents, and
 workspaces.
 
@@ -36,17 +36,20 @@ workshop's project path, dropped when unknown → `ws-<host>-<workshop>`).
 
 ## Entry points
 
-You have two ways to use this:
+The person uses **the Workshops dialog** in the Herdr app (palette →
+Workshops, `ctrl-alt-w`, or `herdr-app do mod.open --name workshops`); point
+them there first.
 
-1. **`ws` wrapper** — at `./canonical-workshop-spaces/ws`
-2. **Plugin actions** — via herdr plugin system
+For development and troubleshooting, `bin/ws` in the mod folder
+(`~/.config/herdr-app/mods/workshops/bin/ws`) performs similar operations from
+a shell. It is not on PATH: call it by that path. The commands below use it.
 
 ## Workflow
 
 ### 1. Discover workshops on physical machines
 
 ```bash
-./canonical-workshop-spaces/ws discover
+ws discover
 ```
 
 This SSHes into each registered herdr physical machine and runs `workshop list --global`,
@@ -55,7 +58,7 @@ then gets each container's LXD IP address.
 ### 2. List what was found
 
 ```bash
-./canonical-workshop-spaces/ws list
+ws list
 ```
 
 Shows workshops grouped by physical host, with connection status.
@@ -63,7 +66,7 @@ Shows workshops grouped by physical host, with connection status.
 ### 3. Connect workshops as herdr machines
 
 ```bash
-./canonical-workshop-spaces/ws connect-all
+ws connect-all
 ```
 
 Each workshop becomes a herdr machine with a name like `ws-myserver-notes-dev`.
@@ -73,7 +76,7 @@ Each workshop becomes a herdr machine with a name like `ws-myserver-notes-dev`.
 Workshop containers may not have SSH or herdr-core. Bootstrap them:
 
 ```bash
-./canonical-workshop-spaces/ws setup-ssh
+ws setup-ssh
 ```
 
 This installs `openssh-server` and `hc` inside the container via `lxc exec`.
@@ -100,24 +103,24 @@ hc attach ws-myserver-notes-dev
 
 ```bash
 cd /project
-./canonical-workshop-spaces/ws discover
-./canonical-workshop-spaces/ws connect-all
+ws discover
+ws connect-all
 # Done — workshops appear in your herdr sidebar
 ```
 
 ### "Setup SSH on a workshop so I can use it as a machine"
 
 ```bash
-./canonical-workshop-spaces/ws setup-ssh
+ws setup-ssh
 # Select the workshop from the list
 # This installs SSH + hc inside the container
-./canonical-workshop-spaces/ws connect-all
+ws connect-all
 ```
 
 ### "Check which workshops are connected"
 
 ```bash
-./canonical-workshop-spaces/ws status
+ws status
 ```
 
 ### "I added a new physical machine — scan it for workshops"
@@ -127,17 +130,17 @@ cd /project
 hc machine add user@new-server --name new-server
 
 # Then discover workshops on all machines
-./canonical-workshop-spaces/ws discover
+ws discover
 
 # Connect any new ones found
-./canonical-workshop-spaces/ws connect-all
+ws connect-all
 ```
 
 ### "Open a workshop's project as a Herdr space"
 
 ```bash
-./canonical-workshop-spaces/ws open          # interactive picker
-./canonical-workshop-spaces/ws open dev      # by workshop name
+ws open          # interactive picker
+ws open dev      # by workshop name
 ```
 
 Creates a space on the workshop's `ws-<host>-<name>` machine whose terminal
@@ -150,7 +153,7 @@ home; `ws open` is the repo-aware alternative.
 ### "Remove all workshop machines from herdr"
 
 ```bash
-./canonical-workshop-spaces/ws disconnect-all
+ws disconnect-all
 # The LXD containers keep running on their physical hosts.
 # Re-discover and re-connect anytime.
 ```
@@ -158,9 +161,9 @@ home; `ws open` is the repo-aware alternative.
 ### "Remove a single workshop machine from herdr"
 
 ```bash
-./canonical-workshop-spaces/ws disconnect          # interactive picker
-./canonical-workshop-spaces/ws disconnect dev      # by workshop name
-./canonical-workshop-spaces/ws disconnect ws-myserver-notes-dev   # by machine name
+ws disconnect          # interactive picker
+ws disconnect dev      # by workshop name
+ws disconnect ws-myserver-notes-dev   # by machine name
 ```
 
 ## Machine naming

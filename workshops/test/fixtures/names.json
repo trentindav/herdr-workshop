@@ -1,0 +1,10 @@
+[
+  { "host": "myserver", "project": "~/repo/x/notes", "name": "dev", "machine": "ws-myserver-notes-dev", "label": "notes.dev" },
+  { "host": "myserver", "project": "~/repo/x/notes", "name": "ai-lab", "machine": "ws-myserver-notes-ai-lab", "label": "notes.ai-lab" },
+  { "host": "buildbox", "project": "~/work/api", "name": "backend", "machine": "ws-buildbox-api-backend", "label": "api.backend" },
+  { "host": "myserver", "project": "~/repo/x/My.Repo/", "name": "dev", "machine": "ws-myserver-my-repo-dev", "label": "My.Repo.dev" },
+  { "host": "myserver", "project": "~/x/--Weird..Name--", "name": "dev", "machine": "ws-myserver-weird--name-dev", "label": "--Weird..Name--.dev" },
+  { "host": "buildbox", "project": "", "name": "backend", "machine": "ws-buildbox-backend", "label": "backend" },
+  { "host": "verylonghostname01", "project": "~/a/some-really-long-project-folder", "name": "dev", "machine": "ws-verylonghostname01-some-r-dev", "label": "some-really-long-project-folder.dev" },
+  { "host": "averyveryverylonghostname", "project": "~/a/project", "name": "dev", "machine": "ws-averyveryverylonghostname-dev", "label": "project.dev" }
+]

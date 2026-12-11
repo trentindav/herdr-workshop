@@ -7,7 +7,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# shellcheck source=scripts/lib.sh
+# shellcheck source=lib.sh
 source "$SCRIPT_DIR/lib.sh"
 
 # ─── Load cache ────────────────────────────────────────────────────────────────
@@ -19,7 +19,7 @@ if [ "$ALL_WORKSHOPS" = "[]" ] || [ -z "$ALL_WORKSHOPS" ]; then
     echo ""
     warn "No workshop data found. Run ${COLOR_BOLD}discover${COLOR_RESET} first."
     echo ""
-    info "Run:  canonical-workshop-spaces.discover"
+    info "Run:  ws discover"
     exit 1
 fi
 

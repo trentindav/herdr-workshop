@@ -112,7 +112,7 @@ except: print('[]')
 " 2>/dev/null || echo "[]"
 }
 
-# Check if a machine name was created by this plugin (ws- prefix)
+# Check if a machine name was created by this mod (ws- prefix)
 is_workshop_machine_name() {
     local name="$1"
     [[ "$name" == ws-* ]]
@@ -279,10 +279,11 @@ project_folder_name() {
     local project="${1:-}"
     local folder=""
     if [ -n "$project" ]; then
+        project="${project%"${project##*[!/]}"}"   # drop trailing slashes
         folder="${project##*/}"
         folder="${folder,,}"
         folder=$(printf '%s' "$folder" | tr -c 'a-z0-9_-' '-')
-        folder="${folder#-}"; folder="${folder%-}"
+        folder=$(printf '%s' "$folder" | sed -e 's/^-*//' -e 's/-*$//')
     fi
     echo "$folder"
 }
@@ -294,6 +295,7 @@ workshop_display_name() {
     local project="${1:-}"
     local ws_name="$2"
     local base=""
+    project="${project%"${project##*[!/]}"}"   # drop trailing slashes
     [ -n "$project" ] && base="${project##*/}"
     if [ -n "$base" ]; then
         echo "${base}.${ws_name}"
