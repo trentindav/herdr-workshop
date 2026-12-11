@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+#
+# ws — Workshop Machines CLI
+#
+# Discover, connect, and manage Canonical Workshop LXD containers
+# as herdr machines via ProxyJump SSH.
+#
+# Usage:
+#   ./ws discover        Scan herdr machines for workshops
+#   ./ws list            List discovered workshops (alias: ls)
+#   ./ws connect-all     Connect all workshops as herdr machines
+#   ./ws connect         Interactive workshop connection
+#   ./ws disconnect       Remove a single workshop machine
+#   ./ws status          Check workshop machine status
+#   ./ws setup-ssh       Install SSH/hc in a workshop container
+#   ./ws disconnect-all  Remove workshop machines from herdr
+#
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Source shared library
+source "$SCRIPT_DIR/scripts/lib.sh"
+
+# ─── Help ───────────────────────────────────────────────────────────────────────
+
+show_help() {
+    cat <<HELP
+Usage: $(basename "$0") <command> [options]
+
+Commands:
+  discover         Scan registered herdr machines for workshop containers
+  list             List discovered workshops grouped by host (alias: ls)
+  connect-all      Connect all unregistered workshops as herdr machines
+  connect          Interactively select workshops to connect
+  disconnect       Remove a single workshop machine (interactive)
+  disconnect <nm>  Remove a workshop machine by name or unique partial match
+  status           Show connection status of workshop machines
+  setup-ssh        Install SSH server and hc in a workshop container
+  open <name>      Open a workshop's /project as a new Herdr space (named after its repo)
+  disconnect-all   Remove all workshop machines from herdr (alias: rm)
+  help             Show this help
+
+Run without arguments for interactive mode.
+HELP
+}
+
+# ─── Interactive menu ──────────────────────────────────────────────────────────
+
+interactive_menu() {
+    clear
+    header "🏗️  Workshop Machines"
+    echo ""
+    echo "  ${COLOR_CYAN}1${COLOR_RESET}. 🔍  Discover workshops on herdr machines"
+    echo "  ${COLOR_CYAN}2${COLOR_RESET}. 📋  List discovered workshops"
+    echo "  ${COLOR_CYAN}3${COLOR_RESET}. 🔗  Connect all workshops as herdr machines"
+    echo "  ${COLOR_CYAN}4${COLOR_RESET}. 📊  Workshop machine status"
+    echo "  ${COLOR_CYAN}5${COLOR_RESET}. 🔧  Setup SSH in a workshop container"
+    echo "  ${COLOR_CYAN}6${COLOR_RESET}. 🔌  Disconnect a single workshop machine"
+    echo "  ${COLOR_CYAN}7${COLOR_RESET}. 📂  Open a workshop project as a Herdr space"
+    echo "  ${COLOR_CYAN}q${COLOR_RESET}. Quit"
+    echo ""
+
+    CHOICE=$(prompt_input "Choose" "")
+
+    case "$CHOICE" in
+        1) exec "$SCRIPT_DIR/scripts/discover.sh" ;;
+        2) exec "$SCRIPT_DIR/scripts/list-workshops.sh" ;;
+        3) exec "$SCRIPT_DIR/scripts/connect-all.sh" ;;
+        4) exec "$SCRIPT_DIR/scripts/status.sh" ;;
+        5) exec "$SCRIPT_DIR/scripts/setup-ssh.sh" ;;
+        6) exec "$SCRIPT_DIR/scripts/disconnect.sh" ;;
+        7) exec "$SCRIPT_DIR/scripts/open.sh" ;;
+        q|Q) exit 0 ;;
+        *) warn "Invalid choice: $CHOICE" ;;
+    esac
+}
+
+# ─── Main ──────────────────────────────────────────────────────────────────────
+
+main() {
+    if [ $# -eq 0 ]; then
+        interactive_menu
+        exit 0
+    fi
+
+    CMD="$1"
+    shift
+
+    case "$CMD" in
+        discover)
+            exec "$SCRIPT_DIR/scripts/discover.sh"
+            ;;
+        list|ls)
+            exec "$SCRIPT_DIR/scripts/list-workshops.sh"
+            ;;
+        connect-all|connect_all)
+            exec "$SCRIPT_DIR/scripts/connect-all.sh"
+            ;;
+        connect)
+            exec "$SCRIPT_DIR/scripts/connect-all.sh" "--interactive"
+            ;;
+        disconnect)
+            exec "$SCRIPT_DIR/scripts/disconnect.sh" "$@"
+            ;;
+        status)
+            exec "$SCRIPT_DIR/scripts/status.sh"
+            ;;
+        setup-ssh|setup_ssh)
+            exec "$SCRIPT_DIR/scripts/setup-ssh.sh"
+            ;;
+        open)
+            exec "$SCRIPT_DIR/scripts/open.sh" "$@"
+            ;;
+        disconnect-all|rm)
+            exec "$SCRIPT_DIR/scripts/disconnect-all.sh"
+            ;;
+        help|--help|-h)
+            show_help
+            ;;
+        *)
+            warn "Unknown command: $CMD"
+            show_help
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

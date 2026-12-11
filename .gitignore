@@ -1,0 +1,10 @@
+# herdr-workshop
+
+# Dotfiles
+.workshop.lock
+
+# Editor temp files
+*.swp
+*.swo
+*~
+.DS_Store

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+#
+# hc-status — Run a command as a visible herdr agent (OSC 7501)
+#
+# herdr-core only lists terminals in the Agents section whose program
+# reports status through OSC 7501 (Claude Code, Codex and the opencode
+# TUI do; bash, pytest and test harnesses do not). This wrapper makes
+# any command report:
+#
+#   working  while it runs
+#   done     when it exits 0
+#   blocked  when it exits non-zero (needs you)
+#
+# Usage (inside any herdr pane — local or a workshop machine):
+#   hc-status make test
+#   hc-status pytest -q tests/
+#   hc-status ./run-harness.sh --config perf.yaml
+#
+# Copy it wherever you run harnesses (a workshop container's /project,
+# your PATH) or define it as a shell function — it is only printf + exec.
+
+set -uo pipefail
+
+if [ $# -eq 0 ]; then
+    sed -n '2,18p' "${BASH_SOURCE[0]}"
+    exit 64
+fi
+
+report() { printf '\033]7501;state=%s:app=%s\033\\' "$1" "${2:-hc-status}"; }
+trap 'report blocked "${1##*/}"' ERR
+
+report working "${1##*/}"
+"$@"
+rc=$?
+trap - ERR
+if [ "$rc" -eq 0 ]; then
+    report done "${1##*/}"
+else
+    report blocked "${1##*/}"
+fi
+exit "$rc"
