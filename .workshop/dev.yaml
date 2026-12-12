@@ -1,0 +1,9 @@
+name: dev
+base: ubuntu@24.04
+sdks:
+  - name: omp
+    channel: 19/stable
+  - name: opencode
+    channel: 2/stable
+  - name: claude-code
+    channel: latest/stable
