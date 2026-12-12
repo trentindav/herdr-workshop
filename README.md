@@ -16,6 +16,10 @@ workshop per host, **This computer** first. **Connect** authorizes your SSH key 
 registers it; **Open** starts a space in its `/project`, named after the
 repo; **Disconnect** forgets the machine and leaves the container alone.
 
+![The Workshops dialog: two workshops connected, the others ready to connect](workshops/preview.png)
+
+Step by step, with screenshots: [How to use Workshops](docs/how-to-use.md).
+
 ## Install
 
 Prerequisites: the Herdr app and `hc` ([herdr.dev](https://herdr.dev)), and
@@ -67,8 +71,10 @@ shortened (never host or workshop).
 
 ```
 install.sh                      the installer
+docs/how-to-use.md              connect, open, disconnect, with screenshots
 workshops/                      the mod package (herdr.dev layout)
   RECIPE.md                     the brief to build or add it
+  preview.png                   the mod's picture
   keys.json                     its key, per OS
   mods/workshops/
     mod.json  main.js           the dialog
