@@ -56,21 +56,35 @@ export const wsMachineName = (host, ws) => {
 // Machines this mod made, by name: they are not hosts to scan.
 export const isWorkshopMachine = (name) => String(name ?? "").startsWith("ws-");
 
-// The container backing a workshop. Containers live in per-user LXD projects
-// ("workshop.<user>") named "<workshop>-<hash>"; snapshot projects are
-// skipped. Several workshops may share a name, so prefer the one whose
-// workshop.project device mounts the workshop's project folder.
+// This computer, as a host: hc never lists it, so it gets this name in
+// machine names (ws-local-<folder>-<workshop>) and shows as "This computer".
+export const LOCAL_HOST = "local";
+
+// The --via command for `hc machine add`: through the host with ProxyJump,
+// or straight to the container's IP when it runs on this computer (the LXD
+// bridge is reachable here). target: the host's ssh target, null for local.
+export const viaCommand = (target, user, ip) =>
+  ["ssh", ...(target ? ["-o", `ProxyJump=${target}`] : []),
+    "-o", "StrictHostKeyChecking=accept-new", `${user}@${ip}`].join(" ");
+
+// LXD projects holding workshop containers: "workshop.<user>" (snapshots
+// live in "workshop-snapshots.<user>"; other projects aren't Workshop's).
+export const isWorkshopProject = (project) => /^workshop(\.|$)/.test(project ?? "");
+
+// The container backing a workshop: named "<workshop>-<hash>" in a workshop
+// project. Several workshops may share a name ("dev" of each project), so
+// the one whose workshop.project device mounts the workshop's project folder
+// wins, and one mounting a different folder never stands in: a stopped
+// workshop must not borrow another one's IP.
 export const matchContainer = (containers, r) => {
   const base = basename(r.project);
   const srcBase = (c) => basename((c.expanded_devices ?? c.devices ?? {})["workshop.project"]?.source);
   const candidates = (containers ?? []).filter((c) =>
-    !(c.project ?? "").startsWith("workshop-snapshots")
-    && (c.name === r.name || c.name.startsWith(r.name + "-")));
-  if (base) {
-    const hit = candidates.find((c) => srcBase(c) === base);
-    if (hit) return hit;
-  }
-  return candidates[0] ?? null;
+    isWorkshopProject(c.project) && (c.name === r.name || c.name.startsWith(r.name + "-")));
+  if (!base) return candidates[0] ?? null;
+  return candidates.find((c) => srcBase(c) === base)
+    ?? candidates.find((c) => !srcBase(c))
+    ?? null;
 };
 
 // One host's workshops: the table joined with its containers.

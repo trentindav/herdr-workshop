@@ -196,8 +196,8 @@ print(json.dumps(conn[$i]))
         continue
     fi
 
-    # Add as hc machine via ProxyJump (ssh user inside workshop containers)
-    VIA_CMD="ssh -o ProxyJump=${SSH_TARGET} -o StrictHostKeyChecking=accept-new ${WS_SSH_USER}@${WS_IP}"
+    # Add as hc machine: ProxyJump through its host, or direct when local
+    VIA_CMD=$(workshop_via "$SSH_TARGET" "$WS_IP")
 
     err_file=$(mktemp)
     if "$HC_BIN" machine add --name "$MACHINE_NAME" --via "$VIA_CMD" >/dev/null 2>"$err_file"; then

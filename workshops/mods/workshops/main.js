@@ -12,7 +12,13 @@ import { v_flex, h_flex } from "gpui-base";
 import { hc, exec, theme, props, closeOverlay, run, checking } from "herdr";
 import {
   wsKey, wsLabel, wsMachineName, isWorkshopMachine, joinWorkshops, publicKeys, lastLines,
+  LOCAL_HOST, viaCommand,
 } from "./workshops.js";
+
+// This computer as a host. hc doesn't list it; exec runs here with on: null.
+const LOCAL = { name: LOCAL_HOST, local: true };
+// exec's `on` for a host name: null runs on this computer.
+const onOf = (host) => (host === LOCAL_HOST ? null : host);
 
 const I = (name) => `mods/workshops/icons/${name}.svg`;
 const SSH_USER = "workshop"; // the workshop CLI's own user inside containers
@@ -51,22 +57,32 @@ export default class Workshops extends View {
     } catch { this.machines = []; }
   }
 
-  hosts() { return this.machines.filter((m) => !isWorkshopMachine(m.name)); }
+  // Hosts to scan: this computer first, then hc's machines that aren't
+  // workshop machines (or named like this computer's alias).
+  hosts() {
+    return [LOCAL, ...this.machines.filter((m) => !isWorkshopMachine(m.name) && m.name !== LOCAL_HOST)];
+  }
+  // Hosts drawn: this computer only when it has the workshop CLI.
+  shownHosts() { return this.hosts().filter((m) => !this.found[m.name]?.absent); }
   machineByName(name) { return this.machines.find((m) => m.name === name) ?? null; }
   connected(host, ws) { return this.machineByName(wsMachineName(host, ws)) != null; }
-  online(m) { return !m.state || m.state === "connected"; }
+  online(m) { return m.local || !m.state || m.state === "connected"; }
+  hostLabel(m) { return m.local ? "This computer" : m.name; }
 
   // One machine: its workshops (workshop list) joined with its containers (lxc).
   async discoverHost(m) {
-    const opts = { on: m.name, timeout: 30000 };
+    const opts = { on: onOf(m.name), timeout: 30000 };
     const [wsOut, lxcOut] = await Promise.all([
       exec("workshop", ["list", "--global"], opts).catch(failed),
       exec("lxc", ["list", "--all-projects", "--format", "json"], opts).catch(failed),
     ]);
     if (wsOut.code !== 0) {
       const why = lastLines(wsOut.stderr || wsOut.stdout);
+      const missing = /not found|no such file|cannot find|failed to (start|spawn)/i.test(why);
+      // Most computers don't run Workshop locally: hide this one, no error.
+      if (missing && m.local) return { absent: true };
       return {
-        error: /not found|no such file/i.test(why)
+        error: missing
           ? "workshop CLI not found — sudo snap install --classic workshop"
           : `workshop list failed${why ? ": " + why : ""}`,
       };
@@ -89,7 +105,8 @@ export default class Workshops extends View {
   saveCache() {
     const cache = {};
     for (const [host, f] of Object.entries(this.found))
-      if (f?.workshops && !f.stale) cache[host] = { workshops: f.workshops };
+      if (f?.absent) cache[host] = { absent: true };
+      else if (f?.workshops && !f.stale) cache[host] = { workshops: f.workshops };
     localStorage.setItem(CACHE, JSON.stringify({ at: Date.now(), found: cache }));
   }
 
@@ -108,7 +125,7 @@ export default class Workshops extends View {
         this.scanning.add(m.name);
         cx.notify();
         const r = await this.discoverHost(m).catch((e) => ({ error: String(e) }));
-        if (r.workshops) this.found[m.name] = r;
+        if (r.workshops || r.absent) this.found[m.name] = r;
         else this.keepStale(m.name, r.error);
         this.scanning.delete(m.name);
         cx.notify();
@@ -125,7 +142,7 @@ export default class Workshops extends View {
   // Nothing else in the container changes (Workshop images run sshd already).
   // Keys go in as arguments: no quoting. Idempotent. Returns an error, or null.
   async authorizeKeys(host, ws) {
-    if (!ws.container || !ws.lxd_project) return `container not found on ${host} — press Discover`;
+    if (!ws.container || !ws.lxd_project) return "container not found — press Discover";
     const k = await exec("sh", ["-c", "cat ~/.ssh/*.pub 2>/dev/null; ssh-add -L 2>/dev/null"], { timeout: 10000 })
       .catch(() => null);
     const keys = publicKeys(k?.stdout);
@@ -143,7 +160,7 @@ done
 chmod 600 "$ak"; chown "$u:$u" "$ak"`;
     const r = await exec("lxc",
       ["exec", ws.container, "--project", ws.lxd_project, "--", "bash", "-c", script, "authorize-keys", ...keys],
-      { on: host, timeout: 60000 }).catch(failed);
+      { on: onOf(host), timeout: 60000 }).catch(failed);
     if (r.code === 0) return null;
     const why = lastLines(r.stderr || r.stdout);
     return "Couldn't authorize your SSH key" + (why ? ": " + why : "");
@@ -167,12 +184,13 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
     });
   }
 
-  // Register the container as a herdr machine: ssh through its host, after
-  // authorizing your SSH keys in it; hc copies itself there if missing.
+  // Register the container as a herdr machine: ssh through its host (straight
+  // to its IP when it runs here), after authorizing your SSH keys in it; hc
+  // copies itself there if missing.
   connect(host, ws, cx) {
     if (!ws.ip) return;
-    const target = this.machineByName(host)?.target ?? host;
-    const via = `ssh -o ProxyJump=${target} -o StrictHostKeyChecking=accept-new ${SSH_USER}@${ws.ip}`;
+    const target = host === LOCAL_HOST ? null : this.machineByName(host)?.target ?? host;
+    const via = viaCommand(target, SSH_USER, ws.ip);
     this.act(host, ws, cx, "Authorizing key", async (stage) => {
       const error = await this.authorizeKeys(host, ws);
       if (error) return error;
@@ -199,7 +217,7 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
       if (ws.container && ws.lxd_project) {
         const r = await exec("lxc", ["exec", ws.container, "--project", ws.lxd_project, "--", "bash", "-c",
           "u=$(git -c safe.directory='*' -C /project remote get-url origin 2>/dev/null); [ -n \"$u\" ] && basename \"$u\" .git || basename /project"],
-          { on: host, timeout: 30000 }).catch(() => null);
+          { on: onOf(host), timeout: 30000 }).catch(() => null);
         const out = (r?.stdout ?? "").trim().split("\n")[0];
         if (out) name = out;
       }
@@ -240,7 +258,7 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
               .child(this.btn(`ws-rm-${key}`, "Disconnect", false, (_e, cx) => this.disconnect(host, ws, cx)))
           : ws.ip && !stale
             ? this.btn(`ws-add-${key}`, "Connect", true, (_e, cx) => this.connect(host, ws, cx))
-            : div().text_size(11.5).text_color(t.dim).child(ws.ip ? "" : "stopped");
+            : div(); // stopped: its status already says so
     return v_flex().when(stale, (el) => el.opacity(0.55))
       .child(h_flex().id(`ws-row-${key}`).h(38).px(10).gap(10).items_center().rounded(8)
         .hover((s) => s.bg(t.hover))
@@ -258,8 +276,8 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
     const workshops = f?.workshops ?? [];
     const scanning = this.scanning.has(m.name);
     const note = scanning ? "scanning…" : f?.error ?? "";
-    const empty = f?.error && !workshops.length ? null
-      : f ? `No workshops — run workshop init and workshop launch on ${m.name}`
+    const empty = (f?.error && !workshops.length) || (scanning && !f) ? null
+      : f ? `No workshops — run workshop init and workshop launch on ${m.local ? "this computer" : m.name}`
       : "Not scanned yet — press Discover.";
     const rows = workshops.length
       ? workshops.map((ws) => this.wsRow(t, m.name, ws, !!f.stale))
@@ -268,8 +286,8 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
       .child(h_flex().px(10).gap(6).items_center()
         .child(scanning
           ? svg(I("spinner")).size(14).text_color(t.working).spin(900)
-          : svg(I("server")).size(14).text_color(t.muted))
-        .child(div().flex_none().text_size(12.5).font_medium().child(m.name))
+          : svg(I(m.local ? "monitor" : "server")).size(14).text_color(t.muted))
+        .child(div().flex_none().text_size(12.5).font_medium().child(this.hostLabel(m)))
         .child(div().id(`ws-note-${m.name}`).flex_1().min_w(0).truncate().text_size(11.5)
           .text_color(f?.error && !scanning ? t.blocked : t.dim)
           .when(!!note, (el) => el.tooltip(note)).child(note))
@@ -280,7 +298,7 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
 
   render() {
     const t = theme();
-    const hosts = this.hosts();
+    const hosts = this.shownHosts();
     return v_flex().id("workshops").track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
       .w_full().min_h(0).max_h(540).p(18).bg(t.popover).text_color(t.foreground)
@@ -292,9 +310,9 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
           .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => closeOverlay(props().overlay)).child("Esc")))
       .child(div().pt(6).text_size(12.8).line_height("19px").text_color(t.muted)
-        .child("Canonical Workshop containers on your machines. Connect authorizes your SSH key in it and registers it as a herdr machine (ProxyJump through its host); Open starts a space in its /project, named after its repo."))
+        .child("Canonical Workshop containers on this computer and your machines. Connect authorizes your SSH key in it and registers it as a herdr machine (through its host with ProxyJump, or directly when it runs here); Open starts a space in its /project, named after its repo."))
       .child(div().pt(14).pb(2).text_size(11.5).font_medium().text_color(t.dim)
-        .child(hosts.length || this.discovering ? "Your machines" : "No machines yet — hc machine add user@host"))
+        .child(hosts.length || this.discovering ? "Machines" : "No Workshop here and no machines — hc machine add user@host"))
       .child(v_flex().id("ws-hosts").max_h(340).min_h(0).flex_shrink(1).overflow_y_scroll()
         .children(hosts.length
           ? hosts.map((m) => this.hostSection(t, m))

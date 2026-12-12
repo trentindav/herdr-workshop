@@ -5,8 +5,10 @@
 # For each known herdr machine, SSH in and run:
 #   workshop list --global
 #
+# This computer is scanned too (as host "local"), without ssh.
+#
 # Then for each workshop found, get its LXD container IP so it can be
-# registered as a herdr machine via ProxyJump.
+# registered as a herdr machine: via ProxyJump, or directly when local.
 #
 # Results are cached in ~/.local/state/workshop-machines/workshops.json
 #
@@ -31,13 +33,9 @@ echo ""
 MACHINES=$(get_hc_machines)
 
 if [ "$MACHINES" = "[]" ] || [ -z "$MACHINES" ]; then
-    warn "No hc machines found."
-    echo ""
-    info "Register a physical machine first with:"
-    echo "  hc machine add user@host --name my-machine"
-    echo ""
-    info "Then run discover again."
-    exit 1
+    MACHINES="[]"
+    info "No hc machines registered: scanning this computer only."
+    info "(Add hosts with: hc machine add user@host --name my-machine)"
 fi
 
 # Count machines
@@ -49,6 +47,13 @@ echo ""
 
 ALL_WORKSHOPS="[]"
 TOTAL_FOUND=0
+
+# This computer first: hc doesn't list it. Quietly skipped without Workshop.
+if command -v workshop &>/dev/null; then
+    ALL_WORKSHOPS=$(discover_workshops_on_machine "$LOCAL_HOST")
+    TOTAL_FOUND=$(echo "$ALL_WORKSHOPS" | python3 -c "import sys,json; print(len(json.load(sys.stdin)))" 2>/dev/null || echo 0)
+    [ "$TOTAL_FOUND" -gt 0 ] && info "  Found ${COLOR_GREEN}$TOTAL_FOUND workshop(s)${COLOR_RESET} on ${COLOR_BOLD}this computer${COLOR_RESET}"
+fi
 
 for i in $(seq 0 $((MACHINE_COUNT - 1))); do
     MACHINE_LABEL=$(echo "$MACHINES" | python3 -c "
@@ -143,7 +148,7 @@ print(ws[$i].get('project', ''))
     WORKSHOP_IP=$(get_workshop_ip "$SSH_TARGET" "$WS_NAME" "$PROJECT" || echo "")
 
     if [ -n "$WORKSHOP_IP" ]; then
-        echo "         IP: $WORKSHOP_IP  (ProxyJump via $HOST_MACHINE)"
+        if [ "$HOST_MACHINE" = "$LOCAL_HOST" ]; then echo "         IP: $WORKSHOP_IP  (direct, this computer)"; else echo "         IP: $WORKSHOP_IP  (ProxyJump via $HOST_MACHINE)"; fi
     else
         echo "         IP: (not reachable — container may be stopped)"
     fi
@@ -207,7 +212,11 @@ ws = json.load(sys.stdin)
 print(ws[$i].get('host_target', ''))
 " 2>/dev/null || echo "")
         echo "  ${COLOR_YELLOW}•${COLOR_RESET} $(workshop_display_name "$PROJECT" "$WS_NAME") on $HOST_MACHINE"
-        echo "    Connect: ${COLOR_CYAN}hc machine add --name $MACHINE_NAME --via 'ssh -o ProxyJump=$SSH_TARGET ${WS_SSH_USER}@$IP'${COLOR_RESET}"
+        if [ -n "$IP" ]; then
+            echo "    Connect: ${COLOR_CYAN}hc machine add --name $MACHINE_NAME --via '$(workshop_via "$SSH_TARGET" "$IP")'${COLOR_RESET}"
+        else
+            echo "    ${COLOR_DIM}stopped — workshop start $WS_NAME (in its project), then discover again${COLOR_RESET}"
+        fi
     fi
 done
 

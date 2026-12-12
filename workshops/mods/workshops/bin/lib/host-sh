@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+#
+# host-sh TARGET COMMAND... — run a shell command on a workshop host
+#
+# TARGET is the host's ssh target; "local" (or empty) means this computer,
+# where the command runs in bash without ssh. stdin passes through either way.
+
+target="$1"; shift
+if [ -z "$target" ] || [ "$target" = "local" ]; then
+    exec bash -c "$*"
+fi
+exec ssh -o ConnectTimeout=10 -o BatchMode=yes "$target" "$@"

@@ -1,8 +1,9 @@
 # Workshops — a Herdr app mod
 
 Find the [Canonical Workshop](https://ubuntu.com/workshop) LXD containers on
-your herdr machines and use each one as a herdr machine of its own: its own
-spaces, terminals and agents, reached with SSH ProxyJump through its host.
+this computer and on your herdr machines, and use each one as a herdr machine
+of its own: its own spaces, terminals and agents, reached over SSH (directly
+when it runs here, with ProxyJump through its host otherwise).
 
 ```
 This computer ──ssh──▶ host "minis" ──lxd──▶ container "notes.dev"
@@ -11,15 +12,16 @@ This computer ──ssh──▶ host "minis" ──lxd──▶ container "note
 ```
 
 The Workshops dialog (palette → **Workshops**, or `ctrl-alt-w`) lists every
-workshop per host. **Connect** authorizes your SSH key in the container and
+workshop per host, **This computer** first. **Connect** authorizes your SSH key in the container and
 registers it; **Open** starts a space in its `/project`, named after the
 repo; **Disconnect** forgets the machine and leaves the container alone.
 
 ## Install
 
-Prerequisites: the Herdr app and `hc` ([herdr.dev](https://herdr.dev)), your
-physical hosts added (`hc machine add user@host --name <name>`), and on each
-host Canonical Workshop (`sudo snap install --classic workshop`) and LXD.
+Prerequisites: the Herdr app and `hc` ([herdr.dev](https://herdr.dev)), and
+Canonical Workshop (`sudo snap install --classic workshop`) with LXD on this
+computer, on remote hosts, or both. Remote hosts must be added to herdr
+(`hc machine add user@host --name <name>`); this computer is always scanned.
 
 **Ask Herdr's agent** (the way herdr.dev mods are added):
 
@@ -59,6 +61,7 @@ shortened (never host or workshop).
 | `myserver` | `~/repo/x/notes` | `dev` | `ws-myserver-notes-dev` |
 | `myserver` | `~/repo/x/notes` | `ai-lab` | `ws-myserver-notes-ai-lab` |
 | `buildbox` | `~/work/api` | `backend` | `ws-buildbox-api-backend` |
+| this computer | `~/repo/c/dpu-docs` | `dev` | `ws-local-dpu-docs-dev` |
 
 ## Layout
 

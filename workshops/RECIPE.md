@@ -1,9 +1,10 @@
 # Workshops
 
 A dialog that finds the [Canonical Workshop](https://ubuntu.com/workshop) LXD
-containers on your herdr machines and turns each one into a herdr machine of
-its own, with one click: **Connect** authorizes your SSH key in the container
-and registers it with ProxyJump through its host, **Open** starts a space in
+containers on this computer and on your herdr machines and turns each one into
+a herdr machine of its own, with one click: **Connect** authorizes your SSH key
+in the container and registers it (directly when it runs here, with ProxyJump
+through its host otherwise), **Open** starts a space in
 its `/project` named after its git repo, **Disconnect** forgets the machine
 and leaves the container running.
 
@@ -13,15 +14,15 @@ and leaves the container running.
 
 The mod **runs programs**; it reaches no URL.
 
-- On every connected herdr machine that is not itself a workshop machine:
-  `workshop list --global` and `lxc list --all-projects --format json`
-  (through `exec(…, { on })`).
+- On this computer and every connected herdr machine that is not itself a
+  workshop machine: `workshop list --global` and `lxc list --all-projects
+  --format json` (through `exec(…, { on })`, `on: null` for this computer).
 - On this computer: `sh -c "cat ~/.ssh/*.pub; ssh-add -L"`, reading your
   **public** SSH keys (never private ones).
 - `hc machine ls | add | rm --json`. `hc machine add --install` copies `hc`
   into the container when it is missing.
 - **It changes containers:** Connect runs `lxc exec <container> -- bash -c …`
-  as root on the host to append your public keys to
+  as root on its host (this computer for local ones) to append your public keys to
   `~workshop/.ssh/authorized_keys` (idempotent). Open runs `git remote get-url
   origin` in `/project` the same way. Nothing else in a container changes.
 
@@ -50,9 +51,11 @@ padding, `foreground` text. Top to bottom:
 - **Description,** 12.8px on 19px lines, `muted`: what Connect and Open do.
 - **"Your machines",** 11.5px medium `dim` (or "No machines yet — hc machine
   add user@host").
-- **The hosts,** a list at most 340px tall that scrolls. Per host:
-  - A header: a 14px `server` icon (`muted`; a `working` spinner turning
-    every 900 ms while that host is read), the host name 12.5px medium, a
+- **The hosts,** a list at most 340px tall that scrolls: **This computer**
+  first (only when it has the `workshop` CLI), then each herdr machine. Per host:
+  - A header: a 14px icon, `monitor` for This computer and `server` for a
+    machine (`muted`; a `working` spinner turning every 900 ms while that
+    host is read), "This computer" or the machine name 12.5px medium, a
     note filling the row (11.5px, truncated, full text on hover): "scanning…"
     in `dim`, or the host's error in `blocked`; at the right the number of
     workshops, 11px `dim`.
@@ -64,7 +67,7 @@ padding, `foreground` text. Top to bottom:
     - connected: **Open** (primary) and **Disconnect** (secondary: 1px
       `input` border, `raised` background, `hover` on hover), 26px tall;
     - running, not connected: **Connect** (primary);
-    - stopped: "stopped", 11.5px `dim`;
+    - stopped: nothing (the status says so);
     - while working: a 12px spinner and the stage, 12px `muted`
       ("Authorizing key", "Connecting", "Disconnecting", "Opening");
     - after a failure: **Dismiss**, and the error under the row, 11.5px
@@ -78,9 +81,12 @@ padding, `foreground` text. Top to bottom:
 - **Opening** shows the last scan at once (from `localStorage`
   `workshops.cache`), then rescans every host.
 - **Discover** reads all hosts **at once**; each host's rows update as soon
-  as it answers, so a slow host holds no other back. Hosts are the machines
-  of `hc machine ls --json` that are not temporary and whose name does not
-  start with `ws-`.
+  as it answers, so a slow host holds no other back. Hosts are this computer
+  (hc never lists it) and the machines of `hc machine ls --json` that are not
+  temporary and whose name does not start with `ws-` (nor is `local`).
+- **This computer** is read with `exec(…, { on: null })`. Without the
+  `workshop` CLI it is left out silently, no error, and the cache remembers
+  that. Its host part in machine names is `local`.
 - **A host that is not connected** is not asked: its note shows its state
   ("not connected", …). **A host whose read fails** shows why. Either way its
   last workshops stay, at 55% opacity and without Connect, until a read
@@ -94,7 +100,9 @@ padding, `foreground` text. Top to bottom:
 - **Connect:** finds this computer's public keys; none → "no SSH public key
   here … run ssh-keygen first". Authorizes them in the container, then `hc
   machine add --name <name> --via "ssh -o ProxyJump=<host target> -o
-  StrictHostKeyChecking=accept-new workshop@<ip>" --install --json`. On
+  StrictHostKeyChecking=accept-new workshop@<ip>" --install --json`; for a
+  workshop on this computer the `--via` has no ProxyJump (the LXD bridge is
+  reachable here): `ssh -o StrictHostKeyChecking=accept-new workshop@<ip>`. On
   success the row turns connected.
 - **Open:** asks the container for its repo name (origin remote's basename
   without `.git`, else `/project`'s basename, else the workshop name), runs
@@ -113,9 +121,11 @@ padding, `foreground` text. Top to bottom:
     `"herdr"`; `View`, `div`, `svg` from `"gpui-kit"`; `v_flex`, `h_flex`
     from `"gpui-base"`. Returns in `init` when `checking()`.
   - `workshops.js`: pure functions with no imports — `parseWorkshopTable`,
-    `matchContainer`, `joinWorkshops`, `ipv4`, `wsMachineName`, `wsLabel`,
-    `wsKey`, `publicKeys`, `lastLines`.
-  - `icons/server.svg`, `icons/spinner.svg`: one-color glyphs, tinted.
+    `isWorkshopProject`, `matchContainer`, `joinWorkshops`, `ipv4`,
+    `wsMachineName`, `wsLabel`, `wsKey`, `viaCommand`, `publicKeys`,
+    `lastLines`; and `LOCAL_HOST` (`"local"`).
+  - `icons/monitor.svg`, `icons/server.svg`, `icons/spinner.svg`: one-color
+    glyphs, tinted.
   - `bin/`, `SKILL.md`: a shell tool for development and troubleshooting,
     never loaded by the app; `bin/lib/lib.sh` repeats the naming rules.
 - `keys.json`: per-OS sections (`linux`, `macos`, `windows`) with one
@@ -129,10 +139,15 @@ padding, `foreground` text. Top to bottom:
   two or more spaces; the header row starts with `PROJECT`.
 - Containers are named `<workshop>-<hash>` in per-user LXD projects
   (`workshop.<user>`); several projects often have a workshop with the same
-  name (`dev`). Match a workshop to the container whose
+  name (`dev`), and other LXD projects can hold unrelated containers named
+  `dev`. Look only in projects named `workshop` or `workshop.*` (not
+  `workshop-snapshots.*`, not `default`). Match the container whose
   `expanded_devices["workshop.project"].source` ends in the project's folder,
-  else the first by name prefix. Skip projects starting with
-  `workshop-snapshots`.
+  else one with no such device; **never one mounting another folder**: a
+  stopped workshop would borrow another's IP, and Connect would register the
+  wrong container.
+- hc doesn't list this computer, so it is added by hand as a host; a remote
+  machine named `local` would clash with its machine names and is skipped.
 - The IP is the first `inet` address with `scope: "global"` in
   `state.network`; a stopped container has `state: null`.
 - Keys go to `lxc exec` as arguments after the script (`bash -c <script>
@@ -152,6 +167,11 @@ padding, `foreground` text. Top to bottom:
 ## Done when
 
 - `herdr-app check ~/.config/herdr-app/mods/workshops` passes.
+- With Workshop installed on this computer, This computer heads the list
+  with its workshops, and Connect registers one as `ws-local-<folder>-<name>`
+  with a `--via` without ProxyJump. Without it, no This computer section.
+- A stopped workshop shows no IP and no Connect, even when another
+  project's same-named workshop or a non-Workshop container of that name runs.
 - `ctrl-alt-w` (Linux) and palette → Workshops open the dialog; `Esc`
   closes it.
 - With a connected host running workshops, Discover lists each with its

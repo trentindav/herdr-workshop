@@ -70,3 +70,46 @@ test("workshop machines are not hosts", () => {
   assert.ok(W.isWorkshopMachine("ws-myserver-notes-dev"));
   assert.ok(!W.isWorkshopMachine("myserver"));
 });
+
+test("this computer: machine names and a direct --via", () => {
+  const ws = { project: "~/repo/canonical/dpu-internal-docs", name: "dev" };
+  assert.equal(W.wsMachineName(W.LOCAL_HOST, ws), "ws-local-dpu-internal-docs-dev");
+  assert.equal(bash("workshop_machine_name", W.LOCAL_HOST, ws.name, ws.project), "ws-local-dpu-internal-docs-dev");
+  assert.equal(W.viaCommand(null, "workshop", "10.62.232.3"),
+    "ssh -o StrictHostKeyChecking=accept-new workshop@10.62.232.3");
+  assert.equal(W.viaCommand("minis-wifi", "workshop", "10.202.108.200"),
+    "ssh -o ProxyJump=minis-wifi -o StrictHostKeyChecking=accept-new workshop@10.202.108.200");
+});
+
+test("via: ws CLI agrees", () => {
+  assert.equal(bash("workshop_via", "", "10.62.232.3"), W.viaCommand(null, "workshop", "10.62.232.3"));
+  assert.equal(bash("workshop_via", "minis-wifi", "10.202.108.200"),
+    W.viaCommand("minis-wifi", "workshop", "10.202.108.200"));
+});
+
+test("join: a stopped workshop never borrows another container's IP", () => {
+  const table = "PROJECT                 WORKSHOP  STATUS   NOTES\n"
+    + "~/tmp/microovn-operator  dev       Stopped  -\n"
+    + "~/repo/c/dpu-docs        dev       Ready    -\n";
+  const net = (ip) => ({ network: { eth0: { addresses: [{ family: "inet", scope: "global", address: ip }] } } });
+  const dev = (name, project, source, state) =>
+    ({ name, project, expanded_devices: source ? { "workshop.project": { source } } : {}, state });
+  const containers = [
+    dev("dev", "default", null, net("10.1.47.87")),                          // not Workshop's
+    dev("dev-7910ff76", "workshop.1000", "/home/u/repo/c/dpu-docs", net("10.62.232.3")),
+    dev("dev-a0cae6ff", "workshop.1000", "/home/u/tmp/microovn-operator", null), // stopped
+  ];
+  const ws = W.joinWorkshops(table, containers);
+  assert.deepEqual(ws.map((w) => [w.project, w.container, w.ip]), [
+    ["~/tmp/microovn-operator", "dev-a0cae6ff", null],
+    ["~/repo/c/dpu-docs", "dev-7910ff76", "10.62.232.3"],
+  ]);
+  // Its container gone: no container at all, rather than another project's.
+  assert.equal(W.matchContainer(containers.slice(0, 2), { project: "~/tmp/microovn-operator", name: "dev" }), null);
+});
+
+test("workshop projects", () => {
+  assert.ok(W.isWorkshopProject("workshop.1000"));
+  assert.ok(!W.isWorkshopProject("workshop-snapshots.1000"));
+  assert.ok(!W.isWorkshopProject("default"));
+});

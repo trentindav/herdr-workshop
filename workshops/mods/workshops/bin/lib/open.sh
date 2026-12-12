@@ -135,7 +135,7 @@ info "herdr machine: ${COLOR_CYAN}$MACHINE_NAME${COLOR_RESET}"
 REPO_NAME=""
 if read -r CONTAINER_NAME CONTAINER_PROJECT < <(find_workshop_container "$SSH_TARGET" "$WS_NAME" "$WS_PROJECT"); then
     info "Detecting project repo name (${COLOR_DIM}$CONTAINER_NAME${COLOR_RESET}, project $CONTAINER_PROJECT)..."
-    REPO_NAME=$(ssh -o ConnectTimeout=10 -o BatchMode=yes "$SSH_TARGET" \
+    REPO_NAME=$("$HOST_SH" "$SSH_TARGET" \
         "lxc exec '$CONTAINER_NAME' --project '$CONTAINER_PROJECT' -- bash -s" <<'REMOTE' 2>/dev/null || echo ""
 u=$(git -c safe.directory='*' -C /project remote get-url origin 2>/dev/null)
 if [ -n "$u" ]; then basename "$u" .git; else basename /project; fi

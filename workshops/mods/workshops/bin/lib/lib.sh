@@ -16,6 +16,12 @@ set -euo pipefail
 PLUGIN_ID="workshop-machines"
 HC_BIN="${HC_BIN:-hc}"
 
+# Runs a command on a host: `"$HOST_SH" <target> <command>` (ssh, or here).
+HOST_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/host-sh"
+# This computer as a host: its label, ssh target and machine-name part.
+# hc never lists it; the mod uses the same name (LOCAL_HOST in workshops.js).
+LOCAL_HOST="local"
+
 # State directory for discovered workshops
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/workshop-machines"
 WORKSHOP_CACHE="$STATE_DIR/workshops.json"
@@ -121,6 +127,7 @@ is_workshop_machine_name() {
 # Get SSH target for a hc machine
 get_machine_ssh_target() {
     local machine_name="$1"
+    if [ "$machine_name" = "$LOCAL_HOST" ]; then echo "$LOCAL_HOST"; return 0; fi
     local machines
     machines=$(get_hc_machines)
 
@@ -160,7 +167,7 @@ discover_workshops_on_machine() {
     info "Scanning ${COLOR_BOLD}$machine_label${COLOR_RESET} ($ssh_target)..." >&2
 
     local workshop_output
-    workshop_output=$(ssh -o ConnectTimeout=10 -o BatchMode=yes "$ssh_target" \
+    workshop_output=$("$HOST_SH" "$ssh_target" \
         "workshop list --global 2>/dev/null || echo 'WORKSHOP_NOT_FOUND'" 2>/dev/null || echo "SSH_FAILED")
 
     if [ "$workshop_output" = "SSH_FAILED" ]; then
@@ -216,7 +223,7 @@ get_workshop_ip() {
     local project_path="${3:-}"
 
     local raw
-    raw=$(ssh -o ConnectTimeout=10 -o BatchMode=yes "$ssh_target" \
+    raw=$("$HOST_SH" "$ssh_target" \
         "lxc list --all-projects --format json 2>/dev/null" 2>/dev/null || echo "")
 
     if [ -z "$raw" ]; then
@@ -234,12 +241,15 @@ try:
     if not isinstance(data, list): data = [data]
     for c in data:
         project = c.get("project") or ""
-        if project.startswith("workshop-snapshots"): continue
+        # workshop.<user> only: not snapshots, not other LXD projects
+        if not (project == "workshop" or project.startswith("workshop.")): continue
         name = c.get("name", "")
         if not (name == workshop_name or name.startswith(workshop_name + "-")): continue
         devs = c.get("expanded_devices") or c.get("devices") or {}
         source = (devs.get("workshop.project") or {}).get("source", "")
         src_base = source.rstrip("/").split("/")[-1]
+        # a container of another project never stands in (no borrowed IPs)
+        if base and src_base and src_base != base: continue
         preferred = bool(base) and src_base == base
         matches.append((preferred, c))
 except Exception:
@@ -308,6 +318,19 @@ workshop_display_name() {
 # (folder = sanitized basename of the workshop's project path); falls back
 # to ws-<host>-<workshop> when the project is unknown. hc caps machine names
 # at 32 chars, so the folder is truncated when needed (never host/workshop).
+# The --via command for `hc machine add`: ProxyJump through the host, or
+# straight to the container's IP when the host is this computer ("local" or
+# empty target). Same as viaCommand in workshops.js.
+workshop_via() {
+    local ssh_target="$1"
+    local workshop_ip="$2"
+    if [ -z "$ssh_target" ] || [ "$ssh_target" = "$LOCAL_HOST" ]; then
+        echo "ssh -o StrictHostKeyChecking=accept-new ${WS_SSH_USER:-workshop}@${workshop_ip}"
+    else
+        echo "ssh -o ProxyJump=${ssh_target} -o StrictHostKeyChecking=accept-new ${WS_SSH_USER:-workshop}@${workshop_ip}"
+    fi
+}
+
 workshop_machine_name() {
     local host_machine="$1"
     local workshop_name="$2"
@@ -373,7 +396,7 @@ find_workshop_container() {
     local project_path="${3:-}"
 
     local raw
-    raw=$(ssh -o ConnectTimeout=10 -o BatchMode=yes "$ssh_target" \
+    raw=$("$HOST_SH" "$ssh_target" \
         "lxc list --all-projects --format json 2>/dev/null" 2>/dev/null || echo "")
 
     [ -z "$raw" ] && return 1
@@ -389,12 +412,15 @@ try:
     if not isinstance(data, list): data = [data]
     for c in data:
         project = c.get("project") or ""
-        if project.startswith("workshop-snapshots"): continue
+        # workshop.<user> only: not snapshots, not other LXD projects
+        if not (project == "workshop" or project.startswith("workshop.")): continue
         name = c.get("name", "")
         if not (name == workshop_name or name.startswith(workshop_name + "-")): continue
         devs = c.get("expanded_devices") or c.get("devices") or {}
         source = (devs.get("workshop.project") or {}).get("source", "")
         src_base = source.rstrip("/").split("/")[-1]
+        # a container of another project never stands in (no borrowed IPs)
+        if base and src_base and src_base != base: continue
         preferred = bool(base) and src_base == base
         running = (c.get("status") or "").upper() in ("RUNNING", "READY")
         matches.append((preferred, running, name, project))
@@ -430,7 +456,7 @@ setup_workshop_ssh() {
     info "  Ensuring SSH server is installed and running..."
     local sshd_log
     sshd_log=$(mktemp)
-    if timeout 300 ssh -o ConnectTimeout=10 -o BatchMode=yes "$ssh_target" \
+    if timeout 300 "$HOST_SH" "$ssh_target" \
         "lxc exec '$container_name' --project '$project' -- bash -c '
             dpkg -s openssh-server >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq openssh-server; }
             systemctl enable --now ssh 2>/dev/null || { pgrep -x sshd >/dev/null || /usr/sbin/sshd; }
@@ -465,7 +491,7 @@ EOF
 )
         local key_log
         key_log=$(mktemp)
-        if timeout 120 ssh -o ConnectTimeout=10 -o BatchMode=yes "$ssh_target" \
+        if timeout 120 "$HOST_SH" "$ssh_target" \
             "lxc exec '$container_name' --project '$project' -- bash -s" >"$key_log" 2>&1 <<<"$remote_script"; then
             success "  SSH key authorized"
         else
@@ -481,7 +507,7 @@ EOF
     info "  Installing herdr-core (hc) inside the workshop..."
     local hc_log
     hc_log=$(mktemp)
-    if timeout 300 ssh -o ConnectTimeout=10 -o BatchMode=yes "$ssh_target" \
+    if timeout 300 "$HOST_SH" "$ssh_target" \
         "lxc exec '$container_name' --project '$project' -- su -l '$WS_SSH_USER' -s /bin/bash -c \
             'curl -fsSL https://releases.herdr.dev/core/install.sh | sh'" >"$hc_log" 2>&1; then
         success "  herdr-core installed"
@@ -493,7 +519,7 @@ EOF
 
     echo ""
     if [ -n "$workshop_ip" ]; then
-        info "  Test with: ssh -o ProxyJump=$ssh_target ${WS_SSH_USER}@${workshop_ip}"
+        info "  Test with: $(workshop_via "$ssh_target" "$workshop_ip")"
     fi
     info "  Or run ${COLOR_BOLD}connect-all${COLOR_RESET} to register it as a herdr machine."
 }
