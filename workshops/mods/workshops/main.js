@@ -499,7 +499,7 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
     const hosts = this.shownHosts();
     return v_flex().id("workshops").track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
-      .w_full().min_h(0).max_h(540).p(18).bg(t.popover).text_color(t.foreground)
+      .size_full().min_h(0).p(18).bg(t.popover).text_color(t.foreground)
       .child(h_flex().items_center().gap(8)
         .child(div().flex_1().text_size(15).font_semibold().child("Workshops"))
         .child(this.btn("ws-discover", this.discovering ? "Scanning…" : "Discover", true,
@@ -509,7 +509,7 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
           .on_click(() => closeOverlay(props().overlay)).child("Esc")))
       .child(div().pt(14).pb(2).text_size(11.5).font_medium().text_color(t.dim)
         .child(hosts.length || this.discovering ? "Machines" : "No Workshop here and no machines — hc machine add user@host"))
-      .child(v_flex().id("ws-hosts").max_h(340).min_h(0).flex_shrink(1).overflow_y_scroll()
+      .child(v_flex().id("ws-hosts").flex_1().min_h(0).flex_shrink(1).overflow_y_scroll()
         .children(hosts.length
           ? hosts.map((m) => this.hostSection(t, m))
           : [div().px(10).py(8).text_size(12.5).text_color(t.dim)

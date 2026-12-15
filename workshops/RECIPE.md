@@ -49,8 +49,8 @@ troubleshooting. The dialog never calls it; nothing installs it anywhere.
 
 ## What you see
 
-A dialog overlay 540px wide, at most 540px tall, `popover` background, 18px
-padding, `foreground` text. Top to bottom:
+A dialog overlay 700px wide and 75% of the window tall, filled by the view,
+`popover` background, 18px padding, `foreground` text. Top to bottom:
 
 - **Header row:** "Workshops", 15px semibold, filling the row; a **Discover**
   button (28px tall, radius 7, 12px medium, `solid` / `solid_foreground`;
@@ -59,7 +59,7 @@ padding, `foreground` text. Top to bottom:
 - **Description,** 12.8px on 19px lines, `muted`: what Connect and Open do.
 - **"Your machines",** 11.5px medium `dim` (or "No machines yet — hc machine
   add user@host").
-- **The hosts,** a list at most 340px tall that scrolls: **This computer**
+- **The hosts,** a list taking the height left over that scrolls: **This computer**
   first (only when it has the `workshop` CLI), then each herdr machine. Per host:
   - A header: a 14px icon, `monitor` for This computer and `server` for a
     machine (`muted`; a `working` spinner turning every 900 ms while that
@@ -159,7 +159,7 @@ padding, `foreground` text. Top to bottom:
 
 - One mod, `mods/workshops/`:
   - `mod.json`: `"place": "none"`, `"overlay": { "kind": "dialog", "width":
-    540 }`, and a `palette` entry running `mod.open {name: "workshops"}`.
+    700, "height": 0.75 }`, and a `palette` entry running `mod.open {name: "workshops"}`.
   - `main.js`: the view (state, scan, actions, render). Imports `hc`,
     `exec`, `theme`, `props`, `closeOverlay`, `run`, `checking` from
     `"herdr"`; `View`, `div`, `svg` from `"gpui-kit"`; `v_flex`, `h_flex`,
