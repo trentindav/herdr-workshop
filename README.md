@@ -5,31 +5,25 @@ this computer and on your herdr machines, and use each one as a herdr machine
 of its own: its own spaces, terminals and agents, reached over SSH (directly
 when it runs here, with ProxyJump through its host otherwise).
 
-```
-This computer ──ssh──▶ host "minis" ──lxd──▶ container "notes.dev"
-     │                (workshop, lxc)         (sshd, hc)
-     └──── herdr machine "ws-minis-notes-dev" (ProxyJump via minis) ────┘
-```
-
 The Workshops dialog (palette → **Workshops**, or `ctrl-alt-w`) lists every
 workshop per host, **This computer** first. **Connect** authorizes your SSH key in the container and
 registers it; **Open** starts a space in its `/project`, named after the
 repo; **Disconnect** forgets the machine and leaves the container alone.
+
+![The Workshops dialog: some workshops connected, the others ready to connect](workshops/preview.png)
+
+Step by step workflow: [How to use Workshops](docs/how-to-use.md).
 
 ## Install
 
 Prerequisites: the Herdr app and `hc` ([herdr.dev](https://herdr.dev)), and
 Canonical Workshop (`sudo snap install --classic workshop`) with LXD on this
 computer, on remote hosts, or both. Remote hosts must be added to herdr
-(`hc machine add user@host --name <name>`); this computer is always scanned.
+(`hc machine add user@host --name <name>`) and use SSH keys for login.
+The local machine is always scanned.
 
-**Ask Herdr's agent** (the way herdr.dev mods are added):
-
-> Add the mod from `~/repo/personal/herdr-workshop/workshops`
-
-It reads [`workshops/RECIPE.md`](workshops/RECIPE.md), copies
-`mods/workshops` into `~/.config/herdr-app/mods/`, merges the key, checks
-and opens it.
+**Ask Herdr's agent** (the way herdr.dev mods are added) to install the mod
+from this repository using `workshop/RECIPE.md`.
 
 **Or run the script:**
 
@@ -45,10 +39,12 @@ script never creates it (that would drop the default shortcuts).
 ### From scratch
 
 1. Install the Herdr app and `hc`; start the app once.
-2. Re-add your hosts: `hc machine add user@host --name <name>`, each one.
+2. Add your hosts: `hc machine add user@host --name <name>`
 3. Install the mod (above).
-4. Open Workshops and press **Connect** on each workshop you want back. The
-   `ws-*` machines are recreated with the same names.
+4. Open Workshops from the command palette or with the associated keybinding
+   (default: `ctrl-alt-W`) and press **Connect** on each workshop you want to
+   control from Herdr. The `ws-*` machines are created for each connected workshop.
+   Only running workshops are identified by this plugin.
 
 ## Machine names
 
@@ -61,14 +57,16 @@ shortened (never host or workshop).
 | `myserver` | `~/repo/x/notes` | `dev` | `ws-myserver-notes-dev` |
 | `myserver` | `~/repo/x/notes` | `ai-lab` | `ws-myserver-notes-ai-lab` |
 | `buildbox` | `~/work/api` | `backend` | `ws-buildbox-api-backend` |
-| this computer | `~/repo/c/dpu-docs` | `dev` | `ws-local-dpu-docs-dev` |
+| this computer | `~/repo/c/docs` | `dev` | `ws-local-docs-dev` |
 
 ## Layout
 
 ```
 install.sh                      the installer
+docs/how-to-use.md              connect, open, disconnect, with screenshots
 workshops/                      the mod package (herdr.dev layout)
   RECIPE.md                     the brief to build or add it
+  preview.png                   the mod's picture
   keys.json                     its key, per OS
   mods/workshops/
     mod.json  main.js           the dialog
@@ -94,13 +92,12 @@ lists its commands.
 
 ## Troubleshooting
 
-- **"workshop CLI not found"** on a host: `sudo snap install --classic workshop` there.
 - **A host's rows are dimmed:** it isn't connected or its read failed; the
   note next to its name says which.
-- **Connect: "no SSH public key here":** `ssh-keygen`, then Connect again.
 - **Container rebuilt, ssh refuses its host key:** remove its line from
   `~/.ssh/known_hosts`, Disconnect, Connect.
-- **"stopped":** `workshop start <name>` on the host, then Discover.
+- **Workshop does not show up:** `workshop launch/start` on the corresponding host.
+  Only running workshops are discovered.
 
 ## License
 
