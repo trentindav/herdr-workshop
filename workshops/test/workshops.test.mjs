@@ -113,3 +113,82 @@ test("workshop projects", () => {
   assert.ok(!W.isWorkshopProject("workshop-snapshots.1000"));
   assert.ok(!W.isWorkshopProject("default"));
 });
+
+test("home paths", () => {
+  assert.equal(W.expandHome("~/repo/x", "/home/u"), "/home/u/repo/x");
+  assert.equal(W.expandHome("~", "/home/u"), "/home/u");
+  assert.equal(W.expandHome(" /srv/p ", "/home/u"), "/srv/p");
+  assert.equal(W.expandHome("~other/x", "/home/u"), "~other/x");
+  assert.ok(W.sameProject("~/repo/x", "/home/u/repo/x", "/home/u/"));
+  assert.ok(W.sameProject("/home/u/repo/x/", "/home/u/repo/x", "/home/u"));
+  assert.ok(!W.sameProject("~/repo/xy", "/home/u/repo/x", "/home/u"));
+});
+
+test("launch progress from a log tail", () => {
+  assert.deepEqual(W.launchProgress(""), { done: false, code: null, stage: "" });
+  assert.deepEqual(W.launchProgress("workshop launch dev\nFetching base\r\x1b[2KInstalling SDK go 40%\n"),
+    { done: false, code: null, stage: "Installing SDK go 40%" });
+  assert.deepEqual(W.launchProgress("Starting\nReady\n__workshops_exit=0\n"), { done: true, code: 0, stage: "Ready" });
+  assert.deepEqual(W.launchProgress("error: no definition dev\n__workshops_exit=1"),
+    { done: true, code: 1, stage: "error: no definition dev" });
+});
+
+// The host scripts, against a fake `workshop` that logs its cwd and args.
+import { mkdtempSync, mkdirSync, writeFileSync, chmodSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+const sandbox = () => {
+  const root = mkdtempSync(join(tmpdir(), "ws-test-"));
+  const home = join(root, "home"), bin = join(root, "bin"), calls = join(root, "calls");
+  mkdirSync(join(home, "repo", "proj"), { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(join(bin, "workshop"), `#!/bin/sh
+echo "$PWD|$*" >> "${calls}"
+case $1 in
+  list) printf 'PROJECT          WORKSHOP   STATUS    NOTES\\n%s\\n' "$FAKE_ROW" ;;
+  launch|start) echo "doing $1"; exit \${FAKE_RC:-0} ;;
+  remove) exit 0 ;;
+esac`);
+  chmodSync(join(bin, "workshop"), 0o755);
+  const run = (script, args, env = {}) => execFileSync("bash", ["-c", script, "t", ...args], {
+    encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: `${bin}:/usr/bin:/bin`, HOME: home, ...env },
+  });
+  const calls_ = () => (existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : []);
+  return { home, run, calls: calls_ };
+};
+const waitFor = (path) => {
+  for (let i = 0; i < 100 && !readFileSync(path, "utf8").includes(W.EXIT_MARK); i++)
+    execFileSync("sleep", ["0.05"]);
+  return readFileSync(path, "utf8");
+};
+
+test("remove script: from inside the project, or --project when gone", () => {
+  const s = sandbox();
+  s.run(W.REMOVE_SCRIPT, ["~/repo/proj", "dev"]);
+  s.run(W.REMOVE_SCRIPT, ["~/repo/gone", "dev"]);
+  assert.deepEqual(s.calls(), [
+    `${s.home}/repo/proj|remove dev`,
+    `${process.cwd()}|remove --project ${s.home}/repo/gone dev`,
+  ]);
+});
+
+test("launch script: launch when absent, start when stopped, nothing when up", () => {
+  const s = sandbox();
+  for (const [row, cmd] of [["", "launch"], ["~/repo/proj   dev   Stopped", "start"], ["~/repo/proj   dev   Ready   ", "none"]]) {
+    const [abs, home, got, log] = s.run(W.LAUNCH_SCRIPT, ["~/repo/proj", "dev"], { FAKE_ROW: row }).trim().split("\n");
+    assert.equal(abs, `${s.home}/repo/proj`);
+    assert.equal(home, s.home);
+    assert.equal(got, cmd);
+    const p = W.launchProgress(waitFor(log));
+    assert.equal(p.code, 0);
+    if (cmd !== "none") assert.equal(p.stage, `doing ${cmd}`);
+  }
+  assert.deepEqual(s.calls().filter((c) => !c.endsWith("|list")),
+    [`${s.home}/repo/proj|launch dev`, `${s.home}/repo/proj|start dev`]);
+});
+
+test("launch script: a failed launch ends its log with its code; a missing folder fails at once", () => {
+  const s = sandbox();
+  const log = s.run(W.LAUNCH_SCRIPT, ["~/repo/proj", "dev"], { FAKE_RC: "3" }).trim().split("\n")[3];
+  assert.equal(W.launchProgress(waitFor(log)).code, 3);
+  assert.throws(() => s.run(W.LAUNCH_SCRIPT, ["~/nope", "dev"], {}), /no folder ~\/nope/);
+});

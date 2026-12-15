@@ -100,3 +100,71 @@ export const publicKeys = (out) =>
 
 // The last lines of a failed command, for an error message.
 export const lastLines = (text, n = 2) => String(text ?? "").trim().split("\n").slice(-n).join(" ");
+
+// "~" and "~/x" as the host's shell would read them; other paths unchanged.
+export const expandHome = (path, home) => {
+  const p = String(path ?? "").trim();
+  if (p === "~") return home;
+  return p.startsWith("~/") ? `${String(home).replace(/\/+$/, "")}/${p.slice(2)}` : p;
+};
+
+// Whether a `workshop list` project ("~/x" or "/home/u/x") is the folder `abs`
+// on a host whose home is `home`.
+export const sameProject = (project, abs, home) => {
+  const norm = (p) => expandHome(p, home).replace(/\/+$/, "");
+  return norm(project) === norm(abs);
+};
+
+// Host-side scripts, run as `bash -c <script> <name> <args…>`: arguments, never
+// interpolated. Each expands a leading ~ itself (exec passes no shell).
+const TILDE = `p=$1; case $p in "~") p=$HOME;; "~/"*) p=$HOME/\${p#"~/"};; esac`;
+
+// remove <project> <workshop>: `workshop remove` from inside the project, or
+// with --project when its folder is gone. Deletes the container, keeps the
+// definition (.workshop/<name>.yaml).
+export const REMOVE_SCRIPT = `${TILDE}
+if cd "$p" 2>/dev/null; then exec workshop remove "$2"; fi
+exec workshop remove --project "$p" "$2"`;
+
+// The log line a detached launch ends with.
+export const EXIT_MARK = "__workshops_exit=";
+
+// launch <path> <workshop>: in that folder, `workshop launch` (Off or not
+// there yet) or `workshop start` (Stopped), detached so it outlives exec's
+// 10-minute cap, its output in a log. Prints the folder's absolute path,
+// $HOME, what it ran ("launch", "start" or "none": already up) and the log.
+export const LAUNCH_SCRIPT = `${TILDE}
+cd "$p" 2>/dev/null || { echo "no folder $1 here" >&2; exit 2; }
+command -v workshop >/dev/null || { echo "workshop CLI not found — sudo snap install --classic workshop" >&2; exit 2; }
+st=$(workshop list 2>/dev/null | awk -F '  +' -v n="$2" '$1 != "PROJECT" && $2 == n { sub(/ +$/, "", $3); print $3; exit }')
+case $st in
+  ""|Off) cmd=launch ;;
+  Stopped) cmd=start ;;
+  *) cmd=none ;;
+esac
+dir=\${XDG_STATE_HOME:-$HOME/.local/state}/herdr-workshops
+mkdir -p "$dir"
+log=$dir/$(printf '%s' "$PWD/$2" | cksum | cut -d' ' -f1).log
+if [ "$cmd" = none ]; then
+  echo "${EXIT_MARK}0" > "$log"
+else
+  echo "workshop $cmd $2" > "$log"
+  setsid sh -c 'workshop "$1" "$2" >> "$3" 2>&1; echo "${EXIT_MARK}$?" >> "$3"' sh "$cmd" "$2" "$log" \\
+    < /dev/null > /dev/null 2>&1 &
+fi
+printf '%s\\n%s\\n%s\\n%s\\n' "$PWD" "$HOME" "$cmd" "$log"`;
+
+// Where a detached launch is, from its log's last lines: { done, code, stage }.
+// stage is the last line printed (progress redraws with \\r: the last part).
+export const launchProgress = (tail) => {
+  const lines = String(tail ?? "")
+    .replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "")
+    .split("\n").map((l) => l.split("\r").filter((s) => s.trim()).pop()?.trim() ?? "").filter(Boolean);
+  const mark = lines.findIndex((l) => l.startsWith(EXIT_MARK));
+  const before = mark >= 0 ? lines.slice(0, mark) : lines;
+  return {
+    done: mark >= 0,
+    code: mark >= 0 ? Number(lines[mark].slice(EXIT_MARK.length)) : null,
+    stage: before.pop() ?? "",
+  };
+};
