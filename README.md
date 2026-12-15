@@ -8,7 +8,11 @@ when it runs here, with ProxyJump through its host otherwise).
 The Workshops dialog (palette → **Workshops**, or `ctrl-alt-w`) lists every
 workshop per host, **This computer** first. **Connect** authorizes your SSH key in the container and
 registers it; **Open** starts a space in its `/project`, named after the
-repo; **Disconnect** forgets the machine and leaves the container alone.
+repo; **Disconnect** forgets the machine and leaves the container alone;
+**Remove** (after a confirmation) deletes the workshop's container with
+`workshop remove`, keeping its definition. **Launch…** on a host takes a folder
+there and a workshop name, runs `workshop launch` (or `start`) in it and
+connects the result.
 
 ![The Workshops dialog: some workshops connected, the others ready to connect](workshops/preview.png)
 
@@ -96,8 +100,12 @@ lists its commands.
   note next to its name says which.
 - **Container rebuilt, ssh refuses its host key:** remove its line from
   `~/.ssh/known_hosts`, Disconnect, Connect.
-- **Workshop does not show up:** `workshop launch/start` on the corresponding host.
-  Only running workshops are discovered.
+- **Workshop does not show up:** use **Launch…** on its host, or `workshop
+  launch/start` there. `workshop list --global` leaves out workshops that are
+  Off (never launched, or removed).
+- **Launch fails:** the error names the log on the host
+  (`~/.local/state/herdr-workshops/<id>.log`), which holds the full output of
+  `workshop launch`.
 
 ## License
 

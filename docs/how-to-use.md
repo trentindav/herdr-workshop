@@ -57,10 +57,31 @@ the machine (`hc machine rm`) and the row goes back to **Connect**.
 The container keeps running (`Ready` in `workshop list`). Press **Connect**
 again at any time to get the same machine name back.
 
+## 5. Remove a workshop
+
+**Remove**, at the end of each row, deletes the workshop itself, not just
+herdr's machine. It asks first: press **Remove** again to confirm, or
+**Cancel** (or `Esc`). The mod then disconnects it if needed and runs
+`workshop remove` on its host. The container is deleted; the definition in
+the project's `.workshop/` folder stays, so it can be launched again.
+
+## 6. Launch a workshop
+
+Press **Launch…** next to a host's name, give a folder on that host (one with
+a `.workshop/` definition, `~` allowed) and the workshop's name, and press
+**Launch** (or Enter). The mod runs `workshop launch` in that folder, or
+`workshop start` if the workshop exists but is stopped, and shows its
+progress under the host. A first launch can take minutes while the base
+image and SDKs download. When it is up, the mod finds it, waits for its IP
+and connects it: the row ends with **Open**. The form remembers the last
+folder and name used on each host.
+
 ## When something goes wrong
 
 - **A row shows Dismiss and a red message:** the action failed; the message
-  is the error from `hc` or `lxc`. Press **Dismiss** to clear it.
+  is the error from `hc`, `lxc` or `workshop`. Press **Dismiss** to clear it.
+- **A launch fails:** the message under the host gives the last line of
+  `workshop launch` and the path of its full log on that host.
 - **A host's rows are dimmed:** it isn't connected, or reading it failed. The
   note next to its name says which.
 - **Connect fails after a container was rebuilt:** it has a new SSH host key.

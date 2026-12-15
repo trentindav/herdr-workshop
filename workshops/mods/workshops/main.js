@@ -8,11 +8,11 @@
 // for development and troubleshooting; the view never calls it.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { hc, exec, theme, props, closeOverlay, run, checking } from "herdr";
 import {
   wsKey, wsLabel, wsMachineName, isWorkshopMachine, joinWorkshops, publicKeys, lastLines,
-  LOCAL_HOST, viaCommand,
+  LOCAL_HOST, viaCommand, REMOVE_SCRIPT, LAUNCH_SCRIPT, launchProgress, sameProject,
 } from "./workshops.js";
 
 // This computer as a host. hc doesn't list it; exec runs here with on: null.
@@ -23,6 +23,10 @@ const onOf = (host) => (host === LOCAL_HOST ? null : host);
 const I = (name) => `mods/workshops/icons/${name}.svg`;
 const SSH_USER = "workshop"; // the workshop CLI's own user inside containers
 const CACHE = "workshops.cache";
+const LAST_LAUNCH = "workshops.launch"; // host -> { path, name } last launched
+const lastLaunch = () => {
+  try { return JSON.parse(localStorage.getItem(LAST_LAUNCH) ?? "{}") ?? {}; } catch { return {}; }
+};
 const failed = (e) => ({ code: 1, stdout: "", stderr: String(e) });
 
 // hc --json errors carry {error: {message}}; else the output's last lines.
@@ -39,6 +43,9 @@ export default class Workshops extends View {
     this.stages = {};     // wsKey -> what a busy action is doing
     this.scanning = new Set(); // hosts being read now
     this.discovering = false;
+    this.confirming = null; // wsKey whose Remove waits for its confirmation
+    this.form = null;       // { host, path, name }: the open Launch form (InputStates)
+    this.launches = {};     // host -> { stage } while launching | { error } after
     try {
       const cache = JSON.parse(localStorage.getItem(CACHE) ?? "null");
       if (cache?.found) this.found = cache.found;
@@ -110,6 +117,19 @@ export default class Workshops extends View {
     localStorage.setItem(CACHE, JSON.stringify({ at: Date.now(), found: cache }));
   }
 
+  // Read one host again; its rows update when it answers.
+  async scanHost(m, cx) {
+    if (!this.online(m)) { this.keepStale(m.name, m.state.replace(/_/g, " ")); return; }
+    this.scanning.add(m.name);
+    cx.notify();
+    const r = await this.discoverHost(m).catch((e) => ({ error: String(e) }));
+    if (r.workshops || r.absent) this.found[m.name] = r;
+    else this.keepStale(m.name, r.error);
+    this.scanning.delete(m.name);
+    cx.notify();
+  }
+  hostByName(name) { return this.hosts().find((m) => m.name === name) ?? null; }
+
   // Every host at once: a slow or unreachable one holds no other back.
   async discoverAll(cx) {
     if (this.discovering) return;
@@ -120,16 +140,7 @@ export default class Workshops extends View {
       const hosts = this.hosts();
       for (const name of Object.keys(this.found))
         if (!hosts.some((m) => m.name === name)) delete this.found[name];
-      await Promise.all(hosts.map(async (m) => {
-        if (!this.online(m)) { this.keepStale(m.name, m.state.replace(/_/g, " ")); return; }
-        this.scanning.add(m.name);
-        cx.notify();
-        const r = await this.discoverHost(m).catch((e) => ({ error: String(e) }));
-        if (r.workshops || r.absent) this.found[m.name] = r;
-        else this.keepStale(m.name, r.error);
-        this.scanning.delete(m.name);
-        cx.notify();
-      }));
+      await Promise.all(hosts.map((m) => this.scanHost(m, cx)));
       this.saveCache();
     } finally {
       this.discovering = false;
@@ -167,7 +178,7 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
   }
 
   // Run one row's action: busy while it runs, its error (or nothing) after.
-  // work(stage) resolves to an error message, or null when it worked.
+  // work(stage, cx) resolves to an error message, or null when it worked.
   act(host, ws, cx, stage, work) {
     const key = wsKey(host, ws);
     if (this.actions[key]) return;
@@ -175,7 +186,7 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
     this.stages[key] = stage;
     cx.notify();
     cx.spawn(async (cx) => {
-      const error = await work((s) => { this.stages[key] = s; cx.notify(); })
+      const error = await work((s) => { this.stages[key] = s; cx.notify(); }, cx)
         .catch((e) => String(e));
       delete this.stages[key];
       if (error) this.actions[key] = error;
@@ -189,16 +200,18 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
   // copies itself there if missing.
   connect(host, ws, cx) {
     if (!ws.ip) return;
+    this.act(host, ws, cx, "Authorizing key", (stage) => this.connectWork(host, ws, stage));
+  }
+  async connectWork(host, ws, stage) {
     const target = host === LOCAL_HOST ? null : this.machineByName(host)?.target ?? host;
     const via = viaCommand(target, SSH_USER, ws.ip);
-    this.act(host, ws, cx, "Authorizing key", async (stage) => {
-      const error = await this.authorizeKeys(host, ws);
-      if (error) return error;
-      stage("Connecting");
-      const r = await hc(["machine", "add", "--name", wsMachineName(host, ws), "--via", via, "--install", "--json"])
-        .catch(failed);
-      return r.code === 0 ? null : hcError(r, "hc machine add failed");
-    });
+    stage("Authorizing key");
+    const error = await this.authorizeKeys(host, ws);
+    if (error) return error;
+    stage("Connecting");
+    const r = await hc(["machine", "add", "--name", wsMachineName(host, ws), "--via", via, "--install", "--json"])
+      .catch(failed);
+    return r.code === 0 ? null : hcError(r, "hc machine add failed");
   }
 
   // Forget the machine (the container keeps running on its host).
@@ -207,6 +220,125 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
       const r = await hc(["machine", "rm", wsMachineName(host, ws), "--json"]).catch(failed);
       return r.code === 0 ? null : hcError(r, "couldn't remove it");
     });
+  }
+
+  // Remove the workshop itself, once confirmed: forget its machine when
+  // connected, then `workshop remove` on its host (the container goes, its
+  // definition stays), then read the host again.
+  remove(host, ws, cx) {
+    this.confirming = null;
+    this.act(host, ws, cx, "Removing", async (stage, cx) => {
+      if (this.connected(host, ws)) {
+        stage("Disconnecting");
+        const r = await hc(["machine", "rm", wsMachineName(host, ws), "--json"]).catch(failed);
+        if (r.code !== 0) return hcError(r, "couldn't remove its machine");
+      }
+      stage("Removing");
+      const r = await exec("bash", ["-c", REMOVE_SCRIPT, "remove-workshop", ws.project ?? "", ws.name],
+        { on: onOf(host), timeout: 300000 }).catch(failed);
+      if (r.code !== 0) return "workshop remove failed: " + (lastLines(r.stderr || r.stdout) || `exit ${r.code}`);
+      const m = this.hostByName(host);
+      if (m) { await this.scanHost(m, cx); this.saveCache(); }
+      return null;
+    });
+  }
+
+  // The Launch form of a host: a folder there and a workshop name, the last
+  // ones launched on that host filled in.
+  openForm(host, cx) {
+    this.closeForm();
+    const last = lastLaunch()[host] ?? {};
+    const path = InputState.new({ placeholder: "~/repo/my-project", value: last.path ?? "" });
+    const name = InputState.new({ placeholder: "dev", value: last.name ?? "" });
+    path.on("submit", () => name.focus());
+    name.on("submit", (_e, cx) => this.submitForm(cx));
+    this.form = { host, path, name };
+    delete this.launches[host]; // a new try clears the last error
+    path.focus();
+    cx.notify();
+  }
+  closeForm() {
+    if (!this.form) return false;
+    this.form.path.release();
+    this.form.name.release();
+    this.form = null;
+    this.handle.focus();
+    return true;
+  }
+  submitForm(cx) {
+    const f = this.form;
+    if (!f) return;
+    const path = f.path.value().trim(), name = f.name.value().trim();
+    if (!path || !name) { (path ? f.name : f.path).focus(); return; }
+    localStorage.setItem(LAST_LAUNCH, JSON.stringify({ ...lastLaunch(), [f.host]: { path, name } }));
+    this.closeForm();
+    this.launch(f.host, path, name, cx);
+  }
+
+  // Launch the workshop <name> of the folder <path> on <host> (start it when
+  // stopped), then connect it. The launch runs detached on the host, since
+  // it can outlast exec's 10-minute cap; the dialog follows its log.
+  launch(host, path, name, cx) {
+    if (this.launches[host]?.stage) return;
+    const state = { stage: "Starting", name };
+    this.launches[host] = state;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const stage = (s) => { state.stage = s; cx.notify(); };
+      const error = await this.launchWork(host, path, name, stage, cx).catch((e) => String(e));
+      if (error) this.launches[host] = { error };
+      else { delete this.launches[host]; await this.refreshMachines(); }
+      cx.notify();
+    });
+  }
+  async launchWork(host, path, name, stage, cx) {
+    const on = onOf(host);
+    const r = await exec("bash", ["-c", LAUNCH_SCRIPT, "launch-workshop", path, name], { on, timeout: 60000 })
+      .catch(failed);
+    if (r.code !== 0) return lastLines(r.stderr || r.stdout) || `couldn't launch: exit ${r.code}`;
+    const [abs, home, cmd, log] = r.stdout.trim().split("\n");
+    if (!log) return "unexpected output: " + lastLines(r.stdout);
+    const doing = cmd === "start" ? "Starting" : "Launching";
+
+    // Follow the log to its exit mark (a first launch fetches the base and
+    // SDKs). Stop following after an hour; the launch itself goes on.
+    const until = Date.now() + 3600000;
+    for (;;) {
+      const t = await exec("tail", ["-n", "20", log], { on, timeout: 20000 }).catch(failed);
+      const p = launchProgress(t.stdout);
+      if (p.done) {
+        if (p.code !== 0) return `workshop ${cmd} failed: ${p.stage || "exit " + p.code} (log: ${log})`;
+        break;
+      }
+      stage(p.stage ? `${doing} — ${p.stage}` : `${doing}…`);
+      if (Date.now() > until) return `still running after an hour — see ${log}`;
+      await cx.sleep(2500);
+    }
+
+    // Find it, wait for its IP, connect it.
+    const m = this.hostByName(host);
+    if (!m) return "the host is gone";
+    let ws = null;
+    for (let i = 0; i < 20; i++) {
+      stage(i ? "Waiting for its IP" : "Reading the host");
+      await this.scanHost(m, cx);
+      ws = (this.found[host]?.workshops ?? []).find((w) => w.name === name && sameProject(w.project, abs, home));
+      if (ws?.ip) break;
+      await cx.sleep(3000);
+    }
+    this.saveCache();
+    if (!ws) return `${name} is up but not in workshop list for ${abs} — press Discover`;
+    if (!ws.ip) return `${name} is up but has no IP yet — Connect it once it has one`;
+    if (this.connected(host, ws)) return null;
+    // Connect as its row would, so the row shows the stage and any error.
+    const key = wsKey(host, ws);
+    if (this.actions[key]) return null;
+    this.actions[key] = "busy";
+    const error = await this.connectWork(host, ws, (s) => { this.stages[key] = s; stage(s); })
+      .catch((e) => String(e));
+    delete this.stages[key];
+    if (error) this.actions[key] = error; else delete this.actions[key];
+    return null;
   }
 
   // A space on the workshop machine, in /project, named after the repo
@@ -228,7 +360,21 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
   }
 
   key(e, cx) {
-    if (e.key === "escape") { closeOverlay(props().overlay); cx.stop_propagation(); }
+    if (e.key !== "escape") return;
+    cx.stop_propagation();
+    if (this.closeForm() || this.confirming) { this.confirming = null; cx.notify(); return; }
+    closeOverlay(props().overlay);
+  }
+
+  // A quiet text button, never the default action: dim, `hoverText` on hover
+  // (blocked for Remove).
+  quietBtn(id, label, hoverText, onClick) {
+    const t = theme();
+    return div().id(id).h(26).px(8).flex().items_center().rounded(7)
+      .text_size(12).text_color(t.dim).cursor_pointer()
+      .hover((s) => s.bg(t.hover).text_color(hoverText))
+      .on_click((e, cx) => { cx.stop_propagation(); onClick(e, cx); })
+      .child(label);
   }
 
   btn(id, label, primary, onClick) {
@@ -247,7 +393,13 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
     const action = this.actions[key];
     const connected = this.connected(host, ws);
     const failedAction = typeof action === "string" && action !== "busy";
-    const right = action === "busy"
+    const confirming = this.confirming === key && !action;
+    const right = confirming
+      ? h_flex().gap(6).items_center()
+          .child(this.btn(`ws-rm-no-${key}`, "Cancel", false, (_e, cx) => { this.confirming = null; cx.notify(); }))
+          .child(this.btn(`ws-rm-yes-${key}`, "Remove", false, (_e, cx) => this.remove(host, ws, cx))
+            .border_color(t.blocked).text_color(t.blocked))
+      : action === "busy"
       ? h_flex().gap(6).items_center().text_size(12).text_color(t.muted)
           .child(svg(I("spinner")).size(12).text_color(t.working).spin(900)).child(this.stages[key] ?? "Working")
       : failedAction
@@ -255,10 +407,12 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
         : connected
           ? h_flex().gap(6).items_center()
               .child(this.btn(`ws-open-${key}`, "Open", true, (_e, cx) => this.openSpace(host, ws, cx)))
-              .child(this.btn(`ws-rm-${key}`, "Disconnect", false, (_e, cx) => this.disconnect(host, ws, cx)))
-          : ws.ip && !stale
-            ? this.btn(`ws-add-${key}`, "Connect", true, (_e, cx) => this.connect(host, ws, cx))
-            : div(); // stopped: its status already says so
+              .child(this.btn(`ws-dc-${key}`, "Disconnect", false, (_e, cx) => this.disconnect(host, ws, cx)))
+              .child(this.removeBtn(key, stale))
+          : h_flex().gap(6).items_center()
+              .when(!!ws.ip && !stale, (el) =>
+                el.child(this.btn(`ws-add-${key}`, "Connect", true, (_e, cx) => this.connect(host, ws, cx))))
+              .child(this.removeBtn(key, stale)); // stopped: its status says so
     return v_flex().when(stale, (el) => el.opacity(0.55))
       .child(h_flex().id(`ws-row-${key}`).h(38).px(10).gap(10).items_center().rounded(8)
         .hover((s) => s.bg(t.hover))
@@ -268,7 +422,46 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(ws.ip ?? ""))
         .child(right))
       .when(failedAction, (el) =>
-        el.child(div().px(35).pb(6).text_size(11.5).line_height("16px").text_color(t.blocked).child(action)));
+        el.child(div().px(35).pb(6).text_size(11.5).line_height("16px").text_color(t.blocked).child(action)))
+      .when(confirming, (el) =>
+        el.child(div().px(35).pb(6).text_size(11.5).line_height("16px").text_color(t.blocked)
+          .child(`Remove ${wsLabel(ws)}? Deletes its container on ${host === LOCAL_HOST ? "this computer" : host}; its definition stays.`)));
+  }
+
+  removeBtn(key, stale) {
+    return stale ? div()
+      : this.quietBtn(`ws-rm-${key}`, "Remove", theme().blocked, (_e, cx) => { this.confirming = key; cx.notify(); });
+  }
+
+  // Under a host's header: its Launch form, a launch under way, or its error.
+  launchArea(t, m) {
+    const f = this.form?.host === m.name ? this.form : null;
+    const l = this.launches[m.name];
+    if (f) {
+      const field = (label, state) => v_flex().gap(4).flex_1().min_w(0)
+        .child(div().text_size(11).text_color(t.dim).child(label))
+        .child(Input.new(state).h(30).px(8).rounded(7).border_1().border_color(t.input).bg(t.background)
+          .text_size(12.5).text_color(t.foreground));
+      return v_flex().mx(10).mt(6).mb(4).p(10).gap(8).rounded(8).bg(t.raised)
+        .child(h_flex().gap(8).items_end()
+          .child(field(`Folder on ${m.local ? "this computer" : m.name}`, f.path))
+          .child(field("Workshop", f.name).w(110).flex_none()))
+        .child(h_flex().gap(6).items_center()
+          .child(div().flex_1().text_size(11).text_color(t.dim)
+            .child("workshop launch (or start) there, then Connect."))
+          .child(this.btn(`ws-launch-no-${m.name}`, "Cancel", false, (_e, cx) => { this.closeForm(); cx.notify(); }))
+          .child(this.btn(`ws-launch-go-${m.name}`, "Launch", true, (_e, cx) => this.submitForm(cx))));
+    }
+    if (l?.stage)
+      return h_flex().px(10).py(8).gap(8).items_center().text_size(12).text_color(t.muted)
+        .child(svg(I("spinner")).size(12).text_color(t.working).spin(900).flex_none())
+        .child(div().flex_none().child(l.name))
+        .child(div().id(`ws-launch-stage-${m.name}`).flex_1().min_w(0).truncate().tooltip(l.stage).child(l.stage));
+    if (l?.error)
+      return h_flex().px(10).py(6).gap(8).items_center()
+        .child(div().flex_1().min_w(0).text_size(11.5).line_height("16px").text_color(t.blocked).child(l.error))
+        .child(this.btn(`ws-launch-ok-${m.name}`, "Dismiss", false, (_e, cx) => { delete this.launches[m.name]; cx.notify(); }));
+    return null;
   }
 
   hostSection(t, m) {
@@ -276,8 +469,9 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
     const workshops = f?.workshops ?? [];
     const scanning = this.scanning.has(m.name);
     const note = scanning ? "scanning…" : f?.error ?? "";
+    const launch = this.launchArea(t, m);
     const empty = (f?.error && !workshops.length) || (scanning && !f) ? null
-      : f ? `No workshops — run workshop init and workshop launch on ${m.local ? "this computer" : m.name}`
+      : f ? `No workshops — Launch… one from a folder with a .workshop/ definition`
       : "Not scanned yet — press Discover.";
     const rows = workshops.length
       ? workshops.map((ws) => this.wsRow(t, m.name, ws, !!f.stale))
@@ -292,7 +486,11 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
           .text_color(f?.error && !scanning ? t.blocked : t.dim)
           .when(!!note, (el) => el.tooltip(note)).child(note))
         .child(div().flex_none().text_size(11).text_color(t.dim)
-          .child(workshops.length ? String(workshops.length) : "")))
+          .child(workshops.length ? String(workshops.length) : ""))
+        .when(this.online(m) && !this.launches[m.name]?.stage && this.form?.host !== m.name, (el) =>
+          el.child(this.quietBtn(`ws-launch-${m.name}`, "Launch…", t.foreground, (_e, cx) => this.openForm(m.name, cx))
+            .h(22))))
+      .when(launch != null, (el) => el.child(launch))
       .children(rows);
   }
 
@@ -301,7 +499,7 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
     const hosts = this.shownHosts();
     return v_flex().id("workshops").track_focus(this.handle)
       .on_key_down((e, cx) => this.key(e, cx))
-      .w_full().min_h(0).max_h(540).p(18).bg(t.popover).text_color(t.foreground)
+      .size_full().min_h(0).p(18).bg(t.popover).text_color(t.foreground)
       .child(h_flex().items_center().gap(8)
         .child(div().flex_1().text_size(15).font_semibold().child("Workshops"))
         .child(this.btn("ws-discover", this.discovering ? "Scanning…" : "Discover", true,
@@ -309,16 +507,14 @@ chmod 600 "$ak"; chown "$u:$u" "$ak"`;
         .child(div().id("ws-esc").px(6).py(2).rounded(5).text_size(11).text_color(t.dim)
           .cursor_pointer().hover((s) => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => closeOverlay(props().overlay)).child("Esc")))
-      .child(div().pt(6).text_size(12.8).line_height("19px").text_color(t.muted)
-        .child("Canonical Workshop containers on this computer and your machines. Connect authorizes your SSH key in it and registers it as a herdr machine (through its host with ProxyJump, or directly when it runs here); Open starts a space in its /project, named after its repo."))
       .child(div().pt(14).pb(2).text_size(11.5).font_medium().text_color(t.dim)
         .child(hosts.length || this.discovering ? "Machines" : "No Workshop here and no machines — hc machine add user@host"))
-      .child(v_flex().id("ws-hosts").max_h(340).min_h(0).flex_shrink(1).overflow_y_scroll()
+      .child(v_flex().id("ws-hosts").flex_1().min_h(0).flex_shrink(1).overflow_y_scroll()
         .children(hosts.length
           ? hosts.map((m) => this.hostSection(t, m))
           : [div().px(10).py(8).text_size(12.5).text_color(t.dim)
               .child(this.discovering ? "Reading machines…" : "None registered (hc machine ls).")]))
       .child(div().pt(10).text_size(11).text_color(t.dim)
-        .child("Disconnect never touches the container."));
+        .child("Disconnect never touches the container; Remove deletes it (its definition stays)."));
   }
 }
